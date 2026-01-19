@@ -1,7 +1,22 @@
-﻿bin/
+﻿# Build
+bin/
 obj/
+
+# Visual Studio
 .vs/
 .vscode/
+*.user
+
+# App settings locaux
 appsettings.Development.json
 appsettings.Local.json
+
+# Base de données SQLite
+*.db
+*.db-shm
+*.db-wal
+*.sqbpro
+
+# Uploads / images locales
 wwwroot/uploads/
+*.png
