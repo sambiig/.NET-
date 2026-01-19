@@ -1,0 +1,353 @@
+﻿@rendermode InteractiveServer
+@page "/events/{id:guid}"
+@using System.Net.Http.Json
+@using MisterTicket1.Dtos
+@using MisterTicket1.Components
+@using Microsoft.AspNetCore.Components.Authorization
+@using MisterTicket1.Services
+@using System.Net.Http.Headers
+@inject IHttpClientFactory HttpClientFactory
+@inject NavigationManager Nav
+@inject AuthenticationStateProvider AuthStateProvider
+@inject TokenStore TokenStore
+
+@if (loading)
+{
+    <div class="text-center py-5 text-muted">
+        <div class="spinner-border text-primary mb-3" role="status"></div>
+        <p>Chargement de l'événement…</p>
+    </div>
+}
+else if (error is not null)
+{
+    <div class="alert alert-danger my-3">
+        <strong>Erreur :</strong> @error
+    </div>
+}
+else if (ev is not null)
+{
+    <div class="event-detail">
+        <!-- Bandeau image / titre -->
+        <div class="event-hero position-relative"
+             style="background-image:url('@(ev.ImageUrl ?? "/images/stade.jpg")'); background-size:cover; background-position:center;">
+            <div class="position-absolute top-0 start-0 p-3">
+                <button class="btn btn-light btn-sm" @onclick="@(() => Nav.NavigateTo("/"))">
+                    ← Retour
+                </button>
+            </div>
+            <div class="container hero-inner">
+                <h1 class="text-white">@ev.Name</h1>
+                <div class="d-flex gap-2">
+                    <span class="badge bg-primary">
+                        📅 @ev.Date.LocalDateTime.ToString("dddd dd MMM yyyy HH\\:mm",
+                              new System.Globalization.CultureInfo("fr-BE"))
+                    </span>
+                    <span class="badge bg-secondary">📍 @ev.VenueName</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Contenu principal -->
+        <div class="container my-4">
+            <div class="row g-4">
+                <!-- Colonne gauche : plan de salle -->
+                <div class="col-12 col-lg-8">
+                    <div class="card shadow-sm p-4">
+                        <h4 class="mb-3">Plan de salle</h4>
+
+                        @if (!string.IsNullOrEmpty(sideMsg))
+                        {
+                            <div class="alert alert-info mb-3">@sideMsg</div>
+                        }
+                        @if (!string.IsNullOrEmpty(actionError))
+                        {
+                            <div class="alert alert-danger mb-3">@actionError</div>
+                        }
+
+                        <!-- ✅ MESSAGE DE CONNEXION REQUIS -->
+                        @if (showLoginPrompt)
+                        {
+                            <div class="alert alert-warning mb-3">
+                                <div class="d-flex align-items-center gap-2 mb-2">
+                                    <span style="font-size: 1.5rem;">🔒</span>
+                                    <strong>Connexion requise</strong>
+                                </div>
+                                <p class="mb-2">Vous devez être connecté pour réserver des places.</p>
+                                <div class="d-flex gap-2">
+                                    <a href="/login" class="btn btn-primary btn-sm">
+                                        🔑 Se connecter
+                                    </a>
+                                    <a href="/register" class="btn btn-outline-primary btn-sm">
+                                        ✨ Créer un compte
+                                    </a>
+                                </div>
+                            </div>
+                        }
+
+                        <!-- Grille de sièges -->
+                        <SeatGrid @ref="grid"
+                                  EventId="@id"
+                                  OnSelectionChanged="OnSeatsChanged" />
+
+                        <div class="d-flex align-items-center gap-2 mt-3">
+                            <button class="btn btn-outline-secondary"
+                                    disabled="@(!selected.Any())"
+                                    @onclick="ClearSelection">
+                                Annuler sélection
+                            </button>
+
+                            <AuthorizeView>
+                                <Authorized>
+                                    <button class="btn btn-success"
+                                            disabled="@(!selected.Any())"
+                                            @onclick="ReserveSelected">
+                                        🎟️ Réserver (@selected.Count)
+                                    </button>
+                                </Authorized>
+                                <NotAuthorized>
+                                    <button class="btn btn-success"
+                                            disabled="@(!selected.Any())"
+                                            @onclick="ShowLoginPrompt">
+                                        🎟️ Réserver (@selected.Count)
+                                    </button>
+                                </NotAuthorized>
+                            </AuthorizeView>
+
+                            @if (selected.Any())
+                            {
+                                <span class="text-muted small">
+                                    Sélection : @string.Join(", ", selected.Select(s => $"{s.Row}{s.Number}"))
+                                </span>
+                            }
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Colonne droite : infos -->
+                <div class="col-12 col-lg-4">
+                    <div class="card shadow-sm p-4">
+                        <h4 class="mb-3">Informations</h4>
+                        <ul class="list-unstyled">
+                            <li><strong>Date :</strong> @ev.Date.ToLocalTime().ToString("f")</li>
+                            <li><strong>Lieu :</strong> @ev.VenueName</li>
+                            @if (!string.IsNullOrWhiteSpace(ev.Address))
+                            {
+                                <li><strong>Adresse :</strong> @ev.Address</li>
+                            }
+                        </ul>
+                    </div>
+
+                    <div class="card shadow-sm mt-3 p-4">
+                        <h5 class="mb-2">Description</h5>
+                        <p class="text-body-secondary" style="white-space:pre-line">
+                            @(string.IsNullOrWhiteSpace(ev.Description)
+                                ? "Aucune description disponible."
+                                : ev.Description)
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .event-hero {
+        height: 350px;
+        display: flex;
+        align-items: flex-end;
+        position: relative;
+    }
+
+        .event-hero::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(to top, rgba(0,0,0,0.7), transparent);
+        }
+
+    .hero-inner {
+        position: relative;
+        z-index: 1;
+        padding-bottom: 2rem;
+    }
+
+        .hero-inner h1 {
+            font-size: 2.5rem;
+            font-weight: 800;
+            margin-bottom: 1rem;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.5);
+        }
+</style>
+
+@code {
+    [Parameter] public Guid id { get; set; }
+
+    private SeatGrid? grid;
+    private EventDetailDto? ev;
+    private bool loading = true;
+    private string? error;
+
+    // sélection dans le plan
+    private List<(string Row, int Number)> selected = new();
+    private string? sideMsg;
+    private string? actionError;
+    private bool showLoginPrompt = false;
+
+    // réservation créée
+    private ReservationViewDto? lastReservation;
+
+    // ✅ Méthode helper pour créer HttpClient avec token
+    private HttpClient Api()
+    {
+        var http = HttpClientFactory.CreateClient("Api");
+        http.DefaultRequestHeaders.Authorization = null;
+
+        if (!string.IsNullOrWhiteSpace(TokenStore.Token))
+        {
+            http.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue("Bearer", TokenStore.Token);
+            Console.WriteLine("🔑 Token ajouté à la requête");
+        }
+        else
+        {
+            Console.WriteLine("⚠️ Pas de token disponible");
+        }
+
+        return http;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadEvent();
+    }
+
+    private async Task LoadEvent()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            var http = HttpClientFactory.CreateClient("Api");
+            ev = await http.GetFromJsonAsync<EventDetailDto>($"/api/Events/{id}");
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private Task OnSeatsChanged(List<SeatGrid.SeatSelection> picks)
+    {
+        selected = picks.Select(p => (p.Row, p.Number)).ToList();
+        StateHasChanged();
+        return Task.CompletedTask;
+    }
+
+    private void ClearSelection()
+    {
+        selected.Clear();
+        actionError = null;
+        sideMsg = null;
+        showLoginPrompt = false;
+        StateHasChanged();
+    }
+
+    private void ShowLoginPrompt()
+    {
+        showLoginPrompt = true;
+        actionError = null;
+        sideMsg = null;
+        StateHasChanged();
+    }
+
+    private async Task ReserveSelected()
+    {
+        if (!selected.Any()) return;
+
+        // Vérifier si l'utilisateur est connecté
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        if (!authState.User.Identity?.IsAuthenticated ?? true)
+        {
+            Console.WriteLine("❌ Utilisateur non authentifié");
+            showLoginPrompt = true;
+            actionError = null;
+            sideMsg = null;
+            return;
+        }
+
+        actionError = null;
+        sideMsg = "Réservation en cours…";
+        showLoginPrompt = false;
+        lastReservation = null;
+
+        try
+        {
+            // ✅ Utiliser Api() qui ajoute le token
+            var http = Api();
+            var body = new
+            {
+                eventId = id,
+                seats = selected.Select(s => new { row = s.Row, number = s.Number }).ToList()
+            };
+
+            Console.WriteLine($"📤 Envoi de la réservation pour {selected.Count} siège(s)");
+            var resp = await http.PostAsJsonAsync("/api/Reservations", body);
+            var txt = await resp.Content.ReadAsStringAsync();
+
+            Console.WriteLine($"📥 Réponse: {resp.StatusCode}");
+
+            if (!resp.IsSuccessStatusCode)
+            {
+                // ✅ Gestion spéciale du 401
+                if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+                {
+                    Console.WriteLine("❌ 401 Unauthorized - Affichage du prompt de connexion");
+                    showLoginPrompt = true;
+                    actionError = null;
+                    sideMsg = null;
+                    return;
+                }
+
+                actionError = $"Réservation refusée ({(int)resp.StatusCode}). {txt}";
+                sideMsg = null;
+                return;
+            }
+
+            lastReservation = await resp.Content.ReadFromJsonAsync<ReservationViewDto>();
+
+            if (lastReservation is null)
+            {
+                actionError = "La réservation a été créée mais la réponse est vide.";
+                sideMsg = null;
+                return;
+            }
+
+            Console.WriteLine($"✅ Réservation créée: {lastReservation.Id}");
+
+            // on vide la sélection
+            selected.Clear();
+
+            // on rafraîchit le plan
+            if (grid is not null)
+                await grid.ReloadAsync();
+
+            // 👉 on enchaîne vers la page checkout
+            Nav.NavigateTo($"/checkout/{lastReservation.Id}");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"❌ Exception: {ex.Message}");
+            actionError = ex.Message;
+            sideMsg = null;
+        }
+        finally
+        {
+            StateHasChanged();
+        }
+    }
+}

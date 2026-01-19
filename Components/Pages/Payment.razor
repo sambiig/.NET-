@@ -1,0 +1,1204 @@
+@page "/payment/{id:guid}"
+@rendermode InteractiveServer
+@using System.Net.Http.Json
+@using MisterTicket1.Dtos
+@using MisterTicket1.Enums
+@inject IHttpClientFactory HttpClientFactory
+@inject NavigationManager Nav
+@using MisterTicket1.Services
+@using System.Net.Http.Headers
+@inject TokenStore TokenStore
+
+<PageTitle>Paiement - MisterTicket</PageTitle>
+
+@if (loading)
+{
+    <div class="payment-loading">
+        <div class="loading-spinner"></div>
+        <p class="loading-text">Chargement du paiement sécurisé...</p>
+    </div>
+}
+else if (!string.IsNullOrEmpty(error))
+{
+    <div class="payment-error">
+        <div class="error-icon">⚠️</div>
+        <h2>Erreur</h2>
+        <p>@error</p>
+        <button class="btn-back" @onclick="@(() => Nav.NavigateTo("/"))">
+            Retour à l'accueil
+        </button>
+    </div>
+}
+else if (reservation is not null)
+{
+    <div class="payment-container">
+        <!-- Header -->
+        <header class="payment-header">
+            <div class="header-content">
+                <div class="header-left">
+                    <button class="btn-back-minimal" @onclick="@(() => Nav.NavigateTo($"/checkout/{id}"))">
+                        <span class="back-icon">←</span>
+                        <span>Retour</span>
+                    </button>
+                </div>
+                <div class="header-center">
+                    <div class="logo">MisterTicket</div>
+                </div>
+                <div class="header-right">
+                    <div class="step-indicator">
+                        <span class="step active">1</span>
+                        <span class="step-line active"></span>
+                        <span class="step active">2</span>
+                        <span class="step-line active"></span>
+                        <span class="step current">3</span>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Success State -->
+        @if (!string.IsNullOrEmpty(success) && ticketId.HasValue)
+        {
+            <div class="success-screen">
+                <div class="success-animation">
+                    <div class="success-circle">
+                        <div class="success-checkmark">✓</div>
+                    </div>
+                </div>
+                <h1 class="success-title">Paiement confirmé !</h1>
+                <p class="success-message">@success</p>
+                
+                <div class="success-actions">
+                    <a href="@($"/api/Tickets/{ticketId}")" 
+                       target="_blank" 
+                       class="btn-download">
+                        <span class="btn-icon">📄</span>
+                        <span>Télécharger vos billets (PDF)</span>
+                    </a>
+                    <button class="btn-secondary" @onclick="@(() => Nav.NavigateTo("/"))">
+                        Retour à l'accueil
+                    </button>
+                </div>
+
+                <div class="success-info">
+                    <div class="info-card">
+                        <span class="info-icon">📧</span>
+                        <p>Un email de confirmation a été envoyé</p>
+                    </div>
+                    <div class="info-card">
+                        <span class="info-icon">💳</span>
+                        <p>Transaction sécurisée et fictive</p>
+                    </div>
+                </div>
+            </div>
+        }
+        else
+        {
+            <!-- Payment Form -->
+            <div class="payment-content">
+                <div class="payment-grid">
+                    
+                    <!-- Left: Payment Form -->
+                    <section class="payment-form-section">
+                        <div class="form-header">
+                            <h2 class="form-title">Paiement sécurisé</h2>
+                            <div class="card-logos">
+                                <img src="https://img.icons8.com/color/48/visa.png" alt="Visa" />
+                                <img src="https://img.icons8.com/color/48/mastercard.png" alt="Mastercard" />
+                                <img src="https://img.icons8.com/color/48/maestro.png" alt="Maestro" />
+                            </div>
+                        </div>
+
+                        <div class="demo-banner">
+                            <span class="demo-icon">ℹ️</span>
+                            <span>Mode démonstration - Aucune carte réelle ne sera débitée</span>
+                        </div>
+
+                        <form class="payment-form" @onsubmit:preventDefault>
+                            <div class="form-group">
+                                <label class="form-label">Titulaire de la carte</label>
+                                <input type="text" 
+                                       class="form-input" 
+                                       placeholder="Jean Dupont"
+                                       @bind="form.Cardholder"
+                                       maxlength="50" />
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label">Numéro de carte</label>
+                                <div class="card-input-wrapper">
+                                    <input type="text" 
+                                           class="form-input card-number" 
+                                           placeholder="1234 5678 9012 3456"
+                                           @bind="form.CardNumber"
+                                           maxlength="19" />
+                                    <span class="card-icon">💳</span>
+                                </div>
+                            </div>
+
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label class="form-label">Date d'expiration</label>
+                                    <input type="text" 
+                                           class="form-input" 
+                                           placeholder="MM/AA"
+                                           @bind="form.Expiry"
+                                           maxlength="5" />
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">CVV</label>
+                                    <input type="text" 
+                                           class="form-input cvv-input" 
+                                           placeholder="123"
+                                           @bind="form.Cvv"
+                                           maxlength="3" />
+                                    <span class="cvv-hint">Les 3 chiffres au dos</span>
+                                </div>
+                            </div>
+
+                            <div class="form-checkbox-group">
+                                <input type="checkbox" 
+                                       id="saveCard" 
+                                       class="form-checkbox"
+                                       @bind="form.SaveCard" />
+                                <label for="saveCard" class="checkbox-label">
+                                    Mémoriser cette carte pour les prochains achats (fictif)
+                                </label>
+                            </div>
+
+                            @if (!string.IsNullOrEmpty(errorInline))
+                            {
+                                <div class="inline-error">
+                                    <span class="error-icon-inline">⚠️</span>
+                                    <span>@errorInline</span>
+                                </div>
+                            }
+                        </form>
+
+                        <div class="security-badges">
+                            <div class="security-item">
+                                <span class="security-icon">🔒</span>
+                                <span class="security-text">Connexion SSL</span>
+                            </div>
+                            <div class="security-item">
+                                <span class="security-icon">✓</span>
+                                <span class="security-text">Données chiffrées</span>
+                            </div>
+                            <div class="security-item">
+                                <span class="security-icon">🛡️</span>
+                                <span class="security-text">PCI-DSS</span>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- Right: Order Summary -->
+                    <aside class="order-summary-section">
+                        <div class="summary-sticky">
+                            <div class="summary-header">
+                                <h3 class="summary-title">Résumé de la commande</h3>
+                                <span class="summary-count">@reservation.Seats.Count billet@(reservation.Seats.Count > 1 ? "s" : "")</span>
+                            </div>
+
+                            <div class="tickets-preview">
+                                @foreach (var (seat, index) in reservation.Seats.Select((s, i) => (s, i)))
+                                {
+                                    <div class="ticket-preview-item" style="animation-delay: @((index * 0.05))s">
+                                        <div class="ticket-preview-left">
+                                            <div class="ticket-icon">🎫</div>
+                                        </div>
+                                        <div class="ticket-preview-info">
+                                            <div class="ticket-preview-seat">Siège @seat.Row@seat.Number</div>
+                                        </div>
+                                        <div class="ticket-preview-price">@seat.UnitPrice.ToString("0.00") €</div>
+                                    </div>
+                                }
+                            </div>
+
+                            <div class="summary-breakdown">
+                                <div class="breakdown-row">
+                                    <span class="breakdown-label">Sous-total</span>
+                                    <span class="breakdown-value">@Total().ToString("0.00") €</span>
+                                </div>
+                                <div class="breakdown-row">
+                                    <span class="breakdown-label">Frais de service</span>
+                                    <span class="breakdown-value free">Offerts</span>
+                                </div>
+                                <div class="breakdown-divider"></div>
+                                <div class="breakdown-row total">
+                                    <span class="breakdown-label">Total</span>
+                                    <span class="breakdown-value">@Total().ToString("0.00") €</span>
+                                </div>
+                            </div>
+
+                            <button class="btn-pay" 
+                                    disabled="@processing"
+                                    @onclick="ConfirmPayment">
+                                @if (processing)
+                                {
+                                    <span class="btn-spinner"></span>
+                                    <span>Traitement en cours...</span>
+                                }
+                                else
+                                {
+                                    <span class="btn-pay-icon">🔐</span>
+                                    <span>Payer @Total().ToString("0.00") €</span>
+                                }
+                            </button>
+
+                            <p class="payment-disclaimer">
+                                En cliquant sur "Payer", vous acceptez nos conditions générales. 
+                                Ce paiement est fictif et aucune carte ne sera débitée.
+                            </p>
+                        </div>
+                    </aside>
+
+                </div>
+            </div>
+        }
+    </div>
+}
+
+<style>
+    @@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap');
+
+    :root {
+        --primary: #2563EB;
+        --primary-dark: #1D4ED8;
+        --primary-light: #60A5FA;
+        --success: #10B981;
+        --danger: #EF4444;
+        --warning: #F59E0B;
+        
+        --bg-primary: #FFFFFF;
+        --bg-secondary: #F8FAFC;
+        --bg-tertiary: #F1F5F9;
+        
+        --text-primary: #0F172A;
+        --text-secondary: #475569;
+        --text-muted: #94A3B8;
+        
+        --border: #E2E8F0;
+        --border-light: #F1F5F9;
+        
+        --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+        --shadow: 0 4px 6px rgba(0, 0, 0, 0.07);
+        --shadow-lg: 0 10px 25px rgba(0, 0, 0, 0.1);
+        --shadow-xl: 0 20px 40px rgba(0, 0, 0, 0.12);
+        
+        --radius-sm: 8px;
+        --radius-md: 12px;
+        --radius-lg: 16px;
+        --radius-xl: 24px;
+        
+        --transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+    }
+
+    body {
+        font-family: 'Outfit', sans-serif;
+        background: linear-gradient(135deg, #EFF6FF 0%, #F8FAFC 50%, #FFFFFF 100%);
+        min-height: 100vh;
+        color: var(--text-primary);
+    }
+
+    /* Loading */
+    .payment-loading {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 1.5rem;
+    }
+
+    .loading-spinner {
+        width: 60px;
+        height: 60px;
+        border: 4px solid var(--border);
+        border-top-color: var(--primary);
+        border-radius: 50%;
+        animation: spin 0.8s linear infinite;
+    }
+
+    @@keyframes spin {
+        to { transform: rotate(360deg); }
+    }
+
+    .loading-text {
+        color: var(--text-secondary);
+        font-size: 1.125rem;
+        font-weight: 500;
+    }
+
+    /* Error */
+    .payment-error {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 2rem;
+    }
+
+    .error-icon {
+        font-size: 5rem;
+        margin-bottom: 1rem;
+    }
+
+    .payment-error h2 {
+        font-size: 2rem;
+        font-weight: 800;
+        color: var(--danger);
+        margin-bottom: 0.5rem;
+    }
+
+    .payment-error p {
+        color: var(--text-secondary);
+        margin-bottom: 2rem;
+    }
+
+    .btn-back {
+        padding: 1rem 2rem;
+        background: var(--primary);
+        color: white;
+        border: none;
+        border-radius: var(--radius-md);
+        font-weight: 600;
+        cursor: pointer;
+        transition: var(--transition);
+    }
+
+    .btn-back:hover {
+        background: var(--primary-dark);
+        transform: translateY(-2px);
+    }
+
+    /* Header */
+    .payment-header {
+        position: sticky;
+        top: 0;
+        z-index: 100;
+        background: rgba(255, 255, 255, 0.95);
+        backdrop-filter: blur(10px);
+        border-bottom: 1px solid var(--border-light);
+        padding: 1.5rem 0;
+        animation: slideDown 0.6s ease-out;
+    }
+
+    @@keyframes slideDown {
+        from { opacity: 0; transform: translateY(-20px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+
+    .header-content {
+        max-width: 1400px;
+        margin: 0 auto;
+        padding: 0 2rem;
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+        align-items: center;
+        gap: 2rem;
+    }
+
+    .header-left {
+        display: flex;
+        justify-content: flex-start;
+    }
+
+    .header-center {
+        display: flex;
+        justify-content: center;
+    }
+
+    .header-right {
+        display: flex;
+        justify-content: flex-end;
+    }
+
+    .btn-back-minimal {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.625rem 1.25rem;
+        background: transparent;
+        border: 2px solid var(--border);
+        border-radius: var(--radius-md);
+        color: var(--text-secondary);
+        font-size: 0.95rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: var(--transition);
+    }
+
+    .btn-back-minimal:hover {
+        border-color: var(--primary);
+        color: var(--primary);
+        transform: translateX(-3px);
+    }
+
+    .back-icon {
+        font-size: 1.25rem;
+    }
+
+    .logo {
+        font-size: 1.5rem;
+        font-weight: 800;
+        background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        background-clip: text;
+    }
+
+    .step-indicator {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+    }
+
+    .step {
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--bg-tertiary);
+        color: var(--text-muted);
+        font-size: 0.875rem;
+        font-weight: 700;
+        font-family: 'Space Mono', monospace;
+        transition: var(--transition);
+    }
+
+    .step.active {
+        background: var(--success);
+        color: white;
+    }
+
+    .step.current {
+        background: var(--primary);
+        color: white;
+        box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.2);
+        animation: pulse 2s ease-in-out infinite;
+    }
+
+    @@keyframes pulse {
+        0%, 100% { box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.2); }
+        50% { box-shadow: 0 0 0 8px rgba(37, 99, 235, 0.1); }
+    }
+
+    .step-line {
+        width: 40px;
+        height: 3px;
+        background: var(--border);
+        transition: var(--transition);
+    }
+
+    .step-line.active {
+        background: var(--success);
+    }
+
+    /* Success Screen */
+    .success-screen {
+        min-height: calc(100vh - 100px);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 3rem 2rem;
+        text-align: center;
+    }
+
+    .success-animation {
+        margin-bottom: 2rem;
+        animation: zoomIn 0.6s ease-out;
+    }
+
+    @@keyframes zoomIn {
+        from { opacity: 0; transform: scale(0.5); }
+        to { opacity: 1; transform: scale(1); }
+    }
+
+    .success-circle {
+        width: 150px;
+        height: 150px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, var(--success), #059669);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 10px 40px rgba(16, 185, 129, 0.3);
+        animation: pulse 2s ease-in-out infinite;
+    }
+
+    .success-checkmark {
+        font-size: 5rem;
+        color: white;
+        font-weight: bold;
+    }
+
+    .success-title {
+        font-size: 3rem;
+        font-weight: 800;
+        color: var(--text-primary);
+        margin-bottom: 1rem;
+        animation: fadeInUp 0.6s ease-out 0.2s both;
+    }
+
+    @@keyframes fadeInUp {
+        from { opacity: 0; transform: translateY(20px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+
+    .success-message {
+        font-size: 1.25rem;
+        color: var(--text-secondary);
+        margin-bottom: 3rem;
+        animation: fadeInUp 0.6s ease-out 0.3s both;
+    }
+
+    .success-actions {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+        margin-bottom: 3rem;
+        animation: fadeInUp 0.6s ease-out 0.4s both;
+    }
+
+    .btn-download {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.75rem;
+        padding: 1.25rem 2.5rem;
+        background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+        color: white;
+        border: none;
+        border-radius: var(--radius-md);
+        font-size: 1.125rem;
+        font-weight: 700;
+        text-decoration: none;
+        cursor: pointer;
+        transition: var(--transition);
+        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+    }
+
+    .btn-download:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 20px rgba(37, 99, 235, 0.4);
+    }
+
+    .btn-icon {
+        font-size: 1.5rem;
+    }
+
+    .btn-secondary {
+        padding: 1rem 2rem;
+        background: transparent;
+        color: var(--text-secondary);
+        border: 2px solid var(--border);
+        border-radius: var(--radius-md);
+        font-weight: 600;
+        cursor: pointer;
+        transition: var(--transition);
+    }
+
+    .btn-secondary:hover {
+        border-color: var(--primary);
+        color: var(--primary);
+    }
+
+    .success-info {
+        display: flex;
+        gap: 2rem;
+        animation: fadeInUp 0.6s ease-out 0.5s both;
+    }
+
+    .info-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 1.5rem;
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+    }
+
+    .info-icon {
+        font-size: 2rem;
+    }
+
+    .info-card p {
+        color: var(--text-secondary);
+        font-size: 0.95rem;
+        margin: 0;
+    }
+
+    /* Payment Content */
+    .payment-container {
+        min-height: 100vh;
+    }
+
+    .payment-content {
+        max-width: 1400px;
+        margin: 0 auto;
+        padding: 3rem 2rem;
+    }
+
+    .payment-grid {
+        display: grid;
+        grid-template-columns: 1fr 400px;
+        gap: 3rem;
+    }
+
+    /* Payment Form */
+    .payment-form-section {
+        animation: fadeInUp 0.6s ease-out;
+    }
+
+    .form-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 2rem;
+    }
+
+    .form-title {
+        font-size: 1.75rem;
+        font-weight: 800;
+        color: var(--text-primary);
+    }
+
+    .card-logos {
+        display: flex;
+        gap: 0.5rem;
+    }
+
+    .card-logos img {
+        width: 40px;
+        height: 40px;
+        opacity: 0.7;
+        transition: var(--transition);
+    }
+
+    .card-logos img:hover {
+        opacity: 1;
+        transform: scale(1.1);
+    }
+
+    .demo-banner {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 1rem 1.25rem;
+        background: rgba(245, 158, 11, 0.1);
+        border-left: 4px solid var(--warning);
+        border-radius: var(--radius-sm);
+        color: #92400E;
+        font-size: 0.95rem;
+        font-weight: 600;
+        margin-bottom: 2rem;
+    }
+
+    .demo-icon {
+        font-size: 1.25rem;
+    }
+
+    .payment-form {
+        background: var(--bg-card);
+        padding: 2.5rem;
+        border-radius: var(--radius-lg);
+        border: 1px solid var(--border);
+        box-shadow: var(--shadow-sm);
+    }
+
+    .form-group {
+        margin-bottom: 1.5rem;
+    }
+
+    .form-label {
+        display: block;
+        font-weight: 600;
+        color: var(--text-primary);
+        margin-bottom: 0.5rem;
+        font-size: 0.95rem;
+    }
+
+    .form-input {
+        width: 100%;
+        padding: 0.875rem 1.125rem;
+        background: var(--bg-secondary);
+        border: 2px solid var(--border);
+        border-radius: var(--radius-sm);
+        color: var(--text-primary);
+        font-size: 1rem;
+        font-family: inherit;
+        transition: var(--transition);
+    }
+
+    .form-input:focus {
+        outline: none;
+        border-color: var(--primary);
+        background: var(--bg-primary);
+        box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.1);
+    }
+
+    .card-input-wrapper {
+        position: relative;
+    }
+
+    .card-icon {
+        position: absolute;
+        right: 1rem;
+        top: 50%;
+        transform: translateY(-50%);
+        font-size: 1.5rem;
+        pointer-events: none;
+    }
+
+    .form-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1rem;
+    }
+
+    .cvv-input {
+        font-family: 'Space Mono', monospace;
+        letter-spacing: 0.1em;
+    }
+
+    .cvv-hint {
+        display: block;
+        font-size: 0.75rem;
+        color: var(--text-muted);
+        margin-top: 0.25rem;
+    }
+
+    .form-checkbox-group {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        margin-top: 1.5rem;
+    }
+
+    .form-checkbox {
+        width: 18px;
+        height: 18px;
+        cursor: pointer;
+    }
+
+    .checkbox-label {
+        color: var(--text-secondary);
+        font-size: 0.95rem;
+        cursor: pointer;
+        margin: 0;
+    }
+
+    .inline-error {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.875rem 1rem;
+        background: rgba(239, 68, 68, 0.1);
+        border-left: 4px solid var(--danger);
+        border-radius: var(--radius-sm);
+        color: var(--danger);
+        font-size: 0.95rem;
+        font-weight: 600;
+        margin-top: 1rem;
+    }
+
+    .error-icon-inline {
+        font-size: 1.25rem;
+    }
+
+    .security-badges {
+        display: flex;
+        justify-content: space-around;
+        margin-top: 2rem;
+        padding-top: 2rem;
+        border-top: 1px solid var(--border);
+    }
+
+    .security-item {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.5rem;
+    }
+
+    .security-icon {
+        font-size: 1.5rem;
+    }
+
+    .security-text {
+        font-size: 0.8rem;
+        color: var(--text-muted);
+        font-weight: 600;
+    }
+
+    /* Order Summary */
+    .order-summary-section {
+        animation: fadeInUp 0.6s ease-out 0.1s both;
+    }
+
+    .summary-sticky {
+        position: sticky;
+        top: 120px;
+        background: var(--bg-card);
+        border-radius: var(--radius-xl);
+        padding: 2rem;
+        border: 1px solid var(--border);
+        box-shadow: var(--shadow-lg);
+    }
+
+    .summary-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 1.5rem;
+        padding-bottom: 1rem;
+        border-bottom: 2px solid var(--border-light);
+    }
+
+    .summary-title {
+        font-size: 1.25rem;
+        font-weight: 800;
+        color: var(--text-primary);
+    }
+
+    .summary-count {
+        padding: 0.375rem 0.875rem;
+        background: rgba(37, 99, 235, 0.1);
+        color: var(--primary);
+        font-size: 0.85rem;
+        font-weight: 700;
+        border-radius: var(--radius-sm);
+    }
+
+    .tickets-preview {
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+        margin-bottom: 1.5rem;
+    }
+
+    .ticket-preview-item {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        gap: 0.75rem;
+        padding: 0.875rem;
+        background: var(--bg-secondary);
+        border-radius: var(--radius-sm);
+        align-items: center;
+        animation: slideIn 0.5s ease-out both;
+    }
+
+    @@keyframes slideIn {
+        from { opacity: 0; transform: translateX(-20px); }
+        to { opacity: 1; transform: translateX(0); }
+    }
+
+    .ticket-icon {
+        font-size: 1.5rem;
+    }
+
+    .ticket-preview-seat {
+        font-weight: 700;
+        color: var(--text-primary);
+        font-size: 0.95rem;
+    }
+
+    .ticket-preview-zone {
+        font-size: 0.8rem;
+        color: var(--text-muted);
+    }
+
+    .ticket-preview-price {
+        font-weight: 700;
+        font-family: 'Space Mono', monospace;
+        color: var(--text-primary);
+    }
+
+    .summary-breakdown {
+        padding: 1.5rem 0;
+        border-top: 1px solid var(--border-light);
+    }
+
+    .breakdown-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 0.75rem;
+    }
+
+    .breakdown-label {
+        color: var(--text-secondary);
+        font-size: 0.95rem;
+        font-weight: 500;
+    }
+
+    .breakdown-value {
+        color: var(--text-primary);
+        font-size: 1rem;
+        font-weight: 700;
+        font-family: 'Space Mono', monospace;
+    }
+
+    .breakdown-value.free {
+        color: var(--success);
+    }
+
+    .breakdown-divider {
+        height: 2px;
+        background: var(--border-light);
+        margin: 1rem 0;
+    }
+
+    .breakdown-row.total .breakdown-label {
+        font-size: 1.125rem;
+        font-weight: 700;
+        color: var(--text-primary);
+    }
+
+    .breakdown-row.total .breakdown-value {
+        font-size: 1.5rem;
+        color: var(--primary);
+    }
+
+    .btn-pay {
+        width: 100%;
+        padding: 1.25rem 1.5rem;
+        background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+        border: none;
+        border-radius: var(--radius-md);
+        color: white;
+        font-size: 1.125rem;
+        font-weight: 700;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.75rem;
+        transition: var(--transition);
+        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+        margin-top: 1.5rem;
+    }
+
+    .btn-pay:hover:not(:disabled) {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 20px rgba(37, 99, 235, 0.4);
+    }
+
+    .btn-pay:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
+
+    .btn-pay-icon {
+        font-size: 1.5rem;
+    }
+
+    .btn-spinner {
+        width: 20px;
+        height: 20px;
+        border: 3px solid rgba(255, 255, 255, 0.3);
+        border-top-color: white;
+        border-radius: 50%;
+        animation: spin 0.6s linear infinite;
+    }
+
+    .payment-disclaimer {
+        margin-top: 1rem;
+        font-size: 0.8rem;
+        color: var(--text-muted);
+        text-align: center;
+        line-height: 1.5;
+    }
+
+    /* Responsive */
+    @@media (max-width: 1024px) {
+        .payment-grid {
+            grid-template-columns: 1fr;
+        }
+
+        .summary-sticky {
+            position: static;
+        }
+    }
+
+    @@media (max-width: 768px) {
+        .payment-content {
+            padding: 2rem 1rem;
+        }
+
+        .header-content {
+            padding: 0 1rem;
+            grid-template-columns: 1fr;
+            gap: 1rem;
+        }
+
+        .header-center {
+            order: -1;
+            justify-content: flex-start;
+        }
+
+        .header-right {
+            display: none;
+        }
+
+        .payment-form {
+            padding: 1.5rem;
+        }
+
+        .form-row {
+            grid-template-columns: 1fr;
+        }
+
+        .success-title {
+            font-size: 2rem;
+        }
+
+        .success-info {
+            flex-direction: column;
+            gap: 1rem;
+        }
+    }
+</style>
+
+@code {
+    [Parameter] public Guid id { get; set; }
+
+    private ReservationViewDto? reservation;
+    private bool loading = true;
+    private string? error;
+
+    private PaymentForm form = new();
+    private bool processing = false;
+    private Guid? ticketId;
+    private string? success;
+    private string? errorInline;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadReservation();
+    }
+
+    private async Task LoadReservation()
+    {
+        try
+        {
+            var http = HttpClientFactory.CreateClient("Api");
+            // ✅ Ajouter le token avant l'appel
+            http.DefaultRequestHeaders.Authorization = null;
+            if (!string.IsNullOrWhiteSpace(TokenStore.Token))
+            {
+                http.DefaultRequestHeaders.Authorization =
+                    new AuthenticationHeaderValue("Bearer", TokenStore.Token);
+            }
+            reservation = await http.GetFromJsonAsync<ReservationViewDto>($"/api/Reservations/{id}");
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private decimal Total() =>
+        reservation?.Seats.Sum(x => x.UnitPrice) ?? 0m;
+
+    private async Task ConfirmPayment()
+    {
+        if (reservation is null)
+        {
+            errorInline = "Aucune réservation chargée.";
+            return;
+        }
+
+        // Validation fictive
+        if (string.IsNullOrWhiteSpace(form.Cardholder))
+        {
+            errorInline = "Veuillez saisir le nom du titulaire de la carte.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(form.CardNumber) || form.CardNumber.Length < 13)
+        {
+            errorInline = "Veuillez saisir un numéro de carte valide.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(form.Expiry) || !form.Expiry.Contains("/"))
+        {
+            errorInline = "Veuillez saisir une date d'expiration valide (MM/AA).";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(form.Cvv) || form.Cvv.Length < 3)
+        {
+            errorInline = "Veuillez saisir un CVV valide.";
+            return;
+        }
+
+        processing = true;
+        errorInline = null;
+        success = null;
+
+        try
+        {
+            var http = HttpClientFactory.CreateClient("Api");
+            // ✅ Ajouter le token avant l'appel
+            http.DefaultRequestHeaders.Authorization = null;
+            if (!string.IsNullOrWhiteSpace(TokenStore.Token))
+            {
+                http.DefaultRequestHeaders.Authorization =
+                    new AuthenticationHeaderValue("Bearer", TokenStore.Token);
+            }
+            var body = new { amountPaid = Total() };
+
+            var resp = await http.PostAsJsonAsync($"/api/Reservations/{id}/confirm", body);
+            if (!resp.IsSuccessStatusCode)
+            {
+                errorInline = await resp.Content.ReadAsStringAsync();
+                return;
+            }
+
+            var payload = await resp.Content.ReadFromJsonAsync<ConfirmResponse>();
+            if (payload is not null)
+            {
+                ticketId = payload.ticketId;
+                success = "Votre paiement a été confirmé avec succès ! Vos billets sont prêts.";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorInline = $"Erreur lors du paiement : {ex.Message}";
+        }
+        finally
+        {
+            processing = false;
+        }
+    }
+
+    private record ConfirmResponse(string message, Guid ticketId);
+
+    private sealed class PaymentForm
+    {
+        public string Cardholder { get; set; } = "";
+        public string CardNumber { get; set; } = "";
+        public string Expiry { get; set; } = "";
+        public string Cvv { get; set; } = "";
+        public bool SaveCard { get; set; }
+    }
+}

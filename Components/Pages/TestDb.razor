@@ -1,0 +1,34 @@
+﻿@page "/test-db"
+
+@using MisterTicket1.Data
+@using MisterTicket1.Models  @* adapte si ton namespace de modèles est différent *@
+@inject AppDbContext Db
+
+<h3>Test DB : Events</h3>
+
+@if (events is null)
+{
+    <p>Chargement...</p>
+}
+else if (!events.Any())
+{
+    <p>Aucun événement trouvé.</p>
+}
+else
+{
+    <ul>
+        @foreach (var e in events)
+        {
+            <li>@e.Id - @e.Name</li> @* remplace Title par un vrai champ de Event *@
+        }
+    </ul>
+}
+
+@code {
+    private List<Event> events = new();
+
+    protected override void OnInitialized()
+    {
+        events = Db.Events.ToList();
+    }
+}

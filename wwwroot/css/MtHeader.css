@@ -1,0 +1,63 @@
+/* ============================================
+   MTHEADER.CSS - Styles pour le header
+   ============================================ */
+
+/* Avatar utilisateur dans le header */
+.user-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #2563EB, #1D4ED8);
+    color: white;
+    font-weight: 700;
+    font-size: 0.875rem;
+}
+
+/* Amélioration des liens du header */
+.mt-header-link {
+    transition: all 0.3s ease;
+    padding: 0.5rem 0;
+    cursor: pointer;
+}
+
+.mt-header-link:hover {
+    opacity: 0.8;
+    transform: translateY(-2px);
+}
+
+/* Dropdown personnalisé */
+.dropdown-menu {
+    min-width: 220px;
+    border-radius: 12px;
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.15);
+    border: 1px solid rgba(0, 0, 0, 0.1);
+}
+
+.dropdown-item {
+    padding: 0.75rem 1rem;
+    transition: all 0.3s ease;
+}
+
+.dropdown-item:hover {
+    background-color: #f8f9fa;
+    padding-left: 1.25rem;
+}
+
+.dropdown-item.text-danger:hover {
+    background-color: rgba(239, 68, 68, 0.1);
+    color: #dc3545 !important;
+}
+
+/* Boutons améliorés */
+.btn-outline-light:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(255, 255, 255, 0.3);
+}
+
+.btn-light:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}

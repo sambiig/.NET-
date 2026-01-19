@@ -1,0 +1,598 @@
+@using Microsoft.AspNetCore.Components.Authorization
+@using MisterTicket1.Services
+@inject AuthService AuthService
+@inject NavigationManager Nav
+@inject AuthenticationStateProvider AuthStateProvider
+
+<nav class="navbar">
+    <div class="navbar-container">
+        <!-- Logo -->
+        <a href="/" class="navbar-brand">
+            <span class="brand-icon">🎫</span>
+            <span class="brand-text">MisterTicket</span>
+        </a>
+
+        <!-- Navigation Links -->
+        <div class="navbar-menu">
+            <a href="/" class="nav-link">
+                <span class="nav-icon">🏠</span>
+                <span>Accueil</span>
+            </a>
+            <a href="/events" class="nav-link">
+                <span class="nav-icon">🎭</span>
+                <span>Événements</span>
+            </a>
+
+            <AuthorizeView>
+                <Authorized>
+                    <a href="/my-tickets" class="nav-link">
+                        <span class="nav-icon">🎟️</span>
+                        <span>Mes billets</span>
+                    </a>
+
+                    @if (context.User.IsInRole("Admin") || context.User.IsInRole("Organisateur"))
+                    {
+                        <a href="/admin/dashboard" class="nav-link nav-link-admin">
+                            <span class="nav-icon">⚙️</span>
+                            <span>Admin</span>
+                        </a>
+                    }
+                </Authorized>
+            </AuthorizeView>
+        </div>
+
+        <!-- User Section -->
+        <div class="navbar-user">
+            <AuthorizeView>
+                <Authorized>
+                    <div class="user-profile">
+                        <div class="user-avatar" @onclick="ToggleDropdown">
+                            <span>@GetInitials(context.User.Identity?.Name ?? "")</span>
+                        </div>
+                        <div class="user-info" @onclick="ToggleDropdown">
+                            <span class="user-name">@context.User.Identity?.Name</span>
+                            <span class="user-role">@GetUserRole(context)</span>
+                        </div>
+                        <button class="dropdown-toggle" @onclick="ToggleDropdown">
+                            <span class="dropdown-icon">@(showDropdown ? "▲" : "▼")</span>
+                        </button>
+                    </div>
+
+                    @if (showDropdown)
+                    {
+                        <div class="user-dropdown">
+                            <a href="/profile" class="dropdown-item">
+                                <span class="dropdown-item-icon">👤</span>
+                                <span>Mon profil</span>
+                            </a>
+                            <a href="/my-reservations" class="dropdown-item">
+                                <span class="dropdown-item-icon">📋</span>
+                                <span>Mes réservations</span>
+                            </a>
+                            <div class="dropdown-divider"></div>
+                            <button class="dropdown-item dropdown-logout" @onclick="HandleLogout">
+                                <span class="dropdown-item-icon">🚪</span>
+                                <span>Déconnexion</span>
+                            </button>
+                        </div>
+                    }
+                </Authorized>
+                <NotAuthorized>
+                    <div class="auth-buttons">
+                        <a href="/login" class="btn-login">
+                            <span>Connexion</span>
+                        </a>
+                        <a href="/register" class="btn-register">
+                            <span>Inscription</span>
+                        </a>
+                    </div>
+                </NotAuthorized>
+            </AuthorizeView>
+        </div>
+
+        <!-- Mobile Menu Toggle -->
+        <button class="mobile-toggle" @onclick="ToggleMobileMenu">
+            <span class="hamburger">☰</span>
+        </button>
+    </div>
+
+    <!-- Mobile Menu -->
+    @if (showMobileMenu)
+    {
+        <div class="mobile-menu">
+            <a href="/" class="mobile-link" @onclick="CloseMobileMenu">
+                <span class="nav-icon">🏠</span>
+                <span>Accueil</span>
+            </a>
+            <a href="/events" class="mobile-link" @onclick="CloseMobileMenu">
+                <span class="nav-icon">🎭</span>
+                <span>Événements</span>
+            </a>
+
+            <AuthorizeView>
+                <Authorized>
+                    <a href="/my-tickets" class="mobile-link" @onclick="CloseMobileMenu">
+                        <span class="nav-icon">🎟️</span>
+                        <span>Mes billets</span>
+                    </a>
+
+                    @if (context.User.IsInRole("Admin") || context.User.IsInRole("Organisateur"))
+                    {
+                        <a href="/admin/dashboard" class="mobile-link mobile-link-admin" @onclick="CloseMobileMenu">
+                            <span class="nav-icon">⚙️</span>
+                            <span>Admin</span>
+                        </a>
+                    }
+
+                    <div class="mobile-divider"></div>
+
+                    <a href="/profile" class="mobile-link" @onclick="CloseMobileMenu">
+                        <span class="nav-icon">👤</span>
+                        <span>Mon profil</span>
+                    </a>
+
+                    <button class="mobile-link mobile-logout" @onclick="HandleLogout">
+                        <span class="nav-icon">🚪</span>
+                        <span>Déconnexion</span>
+                    </button>
+                </Authorized>
+                <NotAuthorized>
+                    <a href="/login" class="mobile-link" @onclick="CloseMobileMenu">
+                        <span class="nav-icon">🔑</span>
+                        <span>Connexion</span>
+                    </a>
+                    <a href="/register" class="mobile-link" @onclick="CloseMobileMenu">
+                        <span class="nav-icon">✨</span>
+                        <span>Inscription</span>
+                    </a>
+                </NotAuthorized>
+            </AuthorizeView>
+        </div>
+    }
+</nav>
+
+<style>
+    @@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap');
+
+    :root {
+        --primary: #2563EB;
+        --primary-dark: #1D4ED8;
+        --primary-light: #60A5FA;
+        --success: #10B981;
+        --danger: #EF4444;
+        --warning: #F59E0B;
+        
+        --bg-nav: rgba(255, 255, 255, 0.95);
+        --bg-hover: #F8FAFC;
+        
+        --text-primary: #0F172A;
+        --text-secondary: #475569;
+        --text-muted: #94A3B8;
+        
+        --border: #E2E8F0;
+        
+        --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+        --shadow-md: 0 4px 6px rgba(0, 0, 0, 0.07);
+        --shadow-lg: 0 10px 25px rgba(0, 0, 0, 0.1);
+        
+        --radius-sm: 8px;
+        --radius-md: 12px;
+        --radius-lg: 16px;
+    }
+
+    .navbar {
+        position: sticky;
+        top: 0;
+        z-index: 1000;
+        background: var(--bg-nav);
+        backdrop-filter: blur(10px);
+        border-bottom: 1px solid var(--border);
+        box-shadow: var(--shadow-sm);
+        font-family: 'Outfit', sans-serif;
+    }
+
+    .navbar-container {
+        max-width: 1400px;
+        margin: 0 auto;
+        padding: 1rem 2rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 2rem;
+    }
+
+    /* Logo */
+    .navbar-brand {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        text-decoration: none;
+        font-size: 1.5rem;
+        font-weight: 800;
+        color: var(--text-primary);
+        transition: transform 0.3s ease;
+    }
+
+    .navbar-brand:hover {
+        transform: scale(1.05);
+    }
+
+    .brand-icon {
+        font-size: 2rem;
+        animation: bounce 2s ease-in-out infinite;
+    }
+
+    @@keyframes bounce {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-5px); }
+    }
+
+    .brand-text {
+        background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        background-clip: text;
+    }
+
+    /* Navigation Menu */
+    .navbar-menu {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        flex: 1;
+    }
+
+    .nav-link {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.75rem 1.25rem;
+        color: var(--text-secondary);
+        text-decoration: none;
+        font-weight: 600;
+        border-radius: var(--radius-md);
+        transition: all 0.3s ease;
+        font-size: 0.95rem;
+    }
+
+    .nav-link:hover {
+        background: var(--bg-hover);
+        color: var(--primary);
+        transform: translateY(-2px);
+    }
+
+    .nav-link-admin {
+        color: var(--warning);
+    }
+
+    .nav-link-admin:hover {
+        background: rgba(245, 158, 11, 0.1);
+        color: var(--warning);
+    }
+
+    .nav-icon {
+        font-size: 1.25rem;
+    }
+
+    /* User Section */
+    .navbar-user {
+        position: relative;
+    }
+
+    .user-profile {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        cursor: pointer;
+        padding: 0.5rem 1rem;
+        border-radius: var(--radius-lg);
+        transition: all 0.3s ease;
+    }
+
+    .user-profile:hover {
+        background: var(--bg-hover);
+    }
+
+    .user-avatar {
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: white;
+        font-weight: 700;
+        font-size: 0.95rem;
+        box-shadow: 0 4px 8px rgba(37, 99, 235, 0.3);
+    }
+
+    .user-info {
+        display: flex;
+        flex-direction: column;
+        gap: 0.125rem;
+    }
+
+    .user-name {
+        font-weight: 700;
+        color: var(--text-primary);
+        font-size: 0.95rem;
+    }
+
+    .user-role {
+        font-size: 0.75rem;
+        color: var(--text-muted);
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        font-weight: 600;
+    }
+
+    .dropdown-toggle {
+        background: none;
+        border: none;
+        cursor: pointer;
+        color: var(--text-secondary);
+        padding: 0.5rem;
+        transition: transform 0.3s ease;
+    }
+
+    .dropdown-toggle:hover {
+        transform: scale(1.1);
+    }
+
+    .dropdown-icon {
+        font-size: 0.8rem;
+    }
+
+    /* Dropdown Menu */
+    .user-dropdown {
+        position: absolute;
+        top: calc(100% + 0.5rem);
+        right: 0;
+        min-width: 220px;
+        background: white;
+        border-radius: var(--radius-lg);
+        box-shadow: var(--shadow-lg);
+        border: 1px solid var(--border);
+        padding: 0.5rem;
+        animation: fadeIn 0.3s ease;
+    }
+
+    @@keyframes fadeIn {
+        from { opacity: 0; transform: translateY(-10px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+
+    .dropdown-item {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.875rem 1rem;
+        color: var(--text-secondary);
+        text-decoration: none;
+        border-radius: var(--radius-sm);
+        transition: all 0.3s ease;
+        font-weight: 600;
+        font-size: 0.95rem;
+        width: 100%;
+        background: none;
+        border: none;
+        cursor: pointer;
+        text-align: left;
+    }
+
+    .dropdown-item:hover {
+        background: var(--bg-hover);
+        color: var(--primary);
+    }
+
+    .dropdown-item-icon {
+        font-size: 1.25rem;
+    }
+
+    .dropdown-divider {
+        height: 1px;
+        background: var(--border);
+        margin: 0.5rem 0;
+    }
+
+    .dropdown-logout {
+        color: var(--danger);
+    }
+
+    .dropdown-logout:hover {
+        background: rgba(239, 68, 68, 0.1);
+        color: var(--danger);
+    }
+
+    /* Auth Buttons */
+    .auth-buttons {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+    }
+
+    .btn-login {
+        padding: 0.75rem 1.5rem;
+        color: var(--primary);
+        text-decoration: none;
+        font-weight: 700;
+        border-radius: var(--radius-md);
+        transition: all 0.3s ease;
+        border: 2px solid var(--primary);
+    }
+
+    .btn-login:hover {
+        background: var(--primary);
+        color: white;
+        transform: translateY(-2px);
+    }
+
+    .btn-register {
+        padding: 0.75rem 1.5rem;
+        background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+        color: white;
+        text-decoration: none;
+        font-weight: 700;
+        border-radius: var(--radius-md);
+        transition: all 0.3s ease;
+        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+    }
+
+    .btn-register:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 20px rgba(37, 99, 235, 0.4);
+    }
+
+    /* Mobile Toggle */
+    .mobile-toggle {
+        display: none;
+        background: none;
+        border: none;
+        cursor: pointer;
+        font-size: 1.75rem;
+        color: var(--text-primary);
+        padding: 0.5rem;
+    }
+
+    /* Mobile Menu */
+    .mobile-menu {
+        display: none;
+        flex-direction: column;
+        padding: 1rem;
+        border-top: 1px solid var(--border);
+        animation: slideDown 0.3s ease;
+    }
+
+    @@keyframes slideDown {
+        from { opacity: 0; max-height: 0; }
+        to { opacity: 1; max-height: 500px; }
+    }
+
+    .mobile-link {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 1rem;
+        color: var(--text-secondary);
+        text-decoration: none;
+        font-weight: 600;
+        border-radius: var(--radius-md);
+        transition: all 0.3s ease;
+        background: none;
+        border: none;
+        cursor: pointer;
+        text-align: left;
+        width: 100%;
+    }
+
+    .mobile-link:hover {
+        background: var(--bg-hover);
+        color: var(--primary);
+    }
+
+    .mobile-link-admin {
+        color: var(--warning);
+    }
+
+    .mobile-link-admin:hover {
+        background: rgba(245, 158, 11, 0.1);
+    }
+
+    .mobile-logout {
+        color: var(--danger);
+    }
+
+    .mobile-logout:hover {
+        background: rgba(239, 68, 68, 0.1);
+    }
+
+    .mobile-divider {
+        height: 1px;
+        background: var(--border);
+        margin: 0.5rem 0;
+    }
+
+    /* Responsive */
+    @@media (max-width: 768px) {
+        .navbar-container {
+            padding: 1rem;
+        }
+
+        .navbar-menu,
+        .navbar-user {
+            display: none;
+        }
+
+        .mobile-toggle {
+            display: block;
+        }
+
+        .mobile-menu {
+            display: flex;
+        }
+    }
+</style>
+
+@code {
+    private bool showDropdown = false;
+    private bool showMobileMenu = false;
+
+    private void ToggleDropdown()
+    {
+        showDropdown = !showDropdown;
+    }
+
+    private void ToggleMobileMenu()
+    {
+        showMobileMenu = !showMobileMenu;
+    }
+
+    private void CloseMobileMenu()
+    {
+        showMobileMenu = false;
+    }
+
+    private async Task HandleLogout()
+    {
+        showDropdown = false;
+        showMobileMenu = false;
+        await AuthService.LogoutAsync();
+        Nav.NavigateTo("/login");
+    }
+
+    private string GetInitials(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return "?";
+
+        var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 2)
+            return $"{parts[0][0]}{parts[1][0]}".ToUpper();
+
+        return name[0].ToString().ToUpper();
+    }
+
+    private string GetUserRole(AuthenticationState context)
+    {
+        var role = context.User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value;
+        return role switch
+        {
+            "Admin" => "Administrateur",
+            "Organisateur" => "Organisateur",
+            "Client" => "Client",
+            _ => "Utilisateur"
+        };
+    }
+
+    protected override void OnInitialized()
+    {
+        // Fermer le dropdown si on clique ailleurs
+        Nav.LocationChanged += (s, e) =>
+        {
+            showDropdown = false;
+            showMobileMenu = false;
+            StateHasChanged();
+        };
+    }
+}

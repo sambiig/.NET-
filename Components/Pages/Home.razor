@@ -1,0 +1,289 @@
+﻿@rendermode InteractiveServer
+@page "/"
+
+@using MisterTicket1.Dtos
+@inject HttpClient Http
+
+<PageTitle>MisterTicket – Accueil</PageTitle>
+
+<div class="container my-4">
+
+    <!-- BARRE DE RECHERCHE -->
+    <div class="row g-2 mb-4">
+        <div class="col-12 col-md-6">
+            <input class="form-control"
+                   placeholder="Rechercher un événement ou une salle..."
+                   @bind="searchText" />
+        </div>
+
+        <div class="col-6 col-md-2 d-grid">
+            <button class="btn btn-primary" @onclick="ApplySearch">
+                Rechercher
+            </button>
+        </div>
+
+        <div class="col-6 col-md-2 d-grid">
+            <button class="btn btn-outline-secondary"
+                    @onclick="ClearSearch"
+                    disabled="@string.IsNullOrWhiteSpace(searchText)">
+                Réinitialiser
+            </button>
+        </div>
+
+        <div class="col-12 col-md-2 text-md-end text-muted align-self-center">
+            @if (!string.IsNullOrWhiteSpace(searchText))
+            {
+                <span>Filtre : "@searchText"</span>
+            }
+        </div>
+    </div>
+
+    @if (loading)
+    {
+        <div class="row g-3">
+            @for (int i = 0; i < 3; i++)
+            {
+                <div class="col-12 col-sm-6 col-lg-4">
+                    <div class="card skel h-100">
+                        <div class="skel-img"></div>
+                        <div class="card-body">
+                            <div class="skel-line w-75"></div>
+                            <div class="skel-line w-50"></div>
+                            <div class="skel-line w-25"></div>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+    else if (error != null)
+    {
+        <div class="alert alert-danger">
+            <strong>Erreur :</strong> @error
+        </div>
+    }
+    else if (events is null || events.Count == 0)
+    {
+        <div class="text-center text-muted py-5">
+            <h5>Aucun événement trouvé</h5>
+            @if (!string.IsNullOrWhiteSpace(searchText))
+            {
+                <p>Essayez de modifier votre recherche ou de la réinitialiser.</p>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h4>Événements à venir</h4>
+            <span class="text-muted">@events.Count résultat(s)</span>
+        </div>
+
+        <div class="row g-4">
+            @foreach (var ev in events)
+            {
+                <div class="col-12 col-sm-6 col-lg-4">
+                    <div class="card event-card h-100">
+
+                        <!-- ✅ Image dynamique : vraie image ou fallback -->
+                        <div class="ratio ratio-16x9 event-thumb"
+                             style="background-image: url('@GetImageUrl(ev.ImageUrl)');">
+                        </div>
+
+                        <div class="card-body d-flex flex-column">
+
+                            <h5 class="card-title">@ev.Name</h5>
+
+                            <div class="text-muted small mb-2">
+                                📍 @ev.VenueName
+                            </div>
+
+                            <div class="text-primary fw-semibold mb-2">
+                                📅 @FormatDate(ev.Date)
+                            </div>
+
+                            @if (!string.IsNullOrWhiteSpace(ev.DescriptionPreview))
+                            {
+                                <p class="text-secondary small">@ev.DescriptionPreview</p>
+                            }
+
+                            <div class="mt-auto text-end">
+                                <a class="btn btn-outline-primary btn-sm"
+                                   href="@($"/events/{ev.Id}")">
+                                    Détails
+                                </a>
+                            </div>
+
+                        </div>
+
+                    </div>
+                </div>
+            }
+        </div>
+    }
+
+</div>
+
+<style>
+    /* Skeleton loading */
+    .skel {
+        background: #f8f9fa;
+        border: none;
+        animation: pulse 1.5s ease-in-out infinite;
+    }
+
+    .skel-img {
+        height: 200px;
+        background: linear-gradient(90deg, #e0e0e0 25%, #f0f0f0 50%, #e0e0e0 75%);
+        background-size: 200% 100%;
+        animation: shimmer 1.5s infinite;
+    }
+
+    .skel-line {
+        height: 16px;
+        background: linear-gradient(90deg, #e0e0e0 25%, #f0f0f0 50%, #e0e0e0 75%);
+        background-size: 200% 100%;
+        animation: shimmer 1.5s infinite;
+        margin: 8px 0;
+        border-radius: 4px;
+    }
+
+    @@keyframes shimmer {
+        0% {
+            background-position: 200% 0;
+        }
+
+        100% {
+            background-position: -200% 0;
+        }
+    }
+
+    @@keyframes pulse {
+        0%, 100% {
+            opacity: 1;
+        }
+
+        50% {
+            opacity: 0.7;
+        }
+    }
+
+    /* Event cards */
+    .event-card {
+        transition: transform 0.3s ease, box-shadow 0.3s ease;
+        border: none;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+
+        .event-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 8px 20px rgba(0,0,0,0.15);
+        }
+
+    .event-thumb {
+        background-size: cover;
+        background-position: center;
+        background-repeat: no-repeat;
+        border-radius: 0.375rem 0.375rem 0 0;
+    }
+</style>
+
+@code {
+    private List<EventCardDto> allEvents = new();
+    private List<EventCardDto> events = new();
+    private bool loading = true;
+    private string? searchText;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        loading = true;
+        error = null;
+
+        try
+        {
+            Console.WriteLine("🔄 Chargement des événements depuis l'API...");
+
+            // Appel à l'API
+            var response = await Http.GetAsync("/api/Events");
+
+            if (response.IsSuccessStatusCode)
+            {
+                var list = await response.Content.ReadFromJsonAsync<List<EventCardDto>>();
+                allEvents = list ?? new List<EventCardDto>();
+                events = allEvents.ToList();
+
+                Console.WriteLine($"✅ {allEvents.Count} événements chargés");
+
+                // Debug : afficher les ImageUrl
+                foreach (var e in allEvents)
+                {
+                    Console.WriteLine($"  - {e.Name}: ImageUrl = {e.ImageUrl ?? "(null)"}");
+                }
+            }
+            else
+            {
+                error = $"Erreur API: {response.StatusCode}";
+                Console.WriteLine($"❌ {error}");
+            }
+        }
+        catch (Exception ex)
+        {
+            error = $"Erreur: {ex.Message}";
+            Console.WriteLine($"❌ Exception: {ex.Message}");
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private void ApplySearch()
+    {
+        if (string.IsNullOrWhiteSpace(searchText))
+        {
+            events = allEvents.ToList();
+            return;
+        }
+
+        var term = searchText.Trim();
+
+        events = allEvents
+            .Where(e =>
+                (!string.IsNullOrEmpty(e.Name) &&
+                 e.Name.Contains(term, StringComparison.OrdinalIgnoreCase))
+             || (!string.IsNullOrEmpty(e.VenueName) &&
+                 e.VenueName.Contains(term, StringComparison.OrdinalIgnoreCase))
+            )
+            .ToList();
+    }
+
+    private void ClearSearch()
+    {
+        searchText = string.Empty;
+        events = allEvents.ToList();
+    }
+
+    private static string FormatDate(DateTimeOffset dt)
+        => dt.LocalDateTime.ToString("dddd dd MMM yyyy HH:mm",
+            new System.Globalization.CultureInfo("fr-FR"));
+
+    // ✅ Méthode pour gérer l'URL de l'image
+    private string GetImageUrl(string? imageUrl)
+    {
+        if (string.IsNullOrWhiteSpace(imageUrl))
+        {
+            // Image par défaut si pas d'image uploadée
+            return "/images/stade.jpeg";
+        }
+
+        // Si l'URL commence déjà par http:// ou https://, la retourner telle quelle
+        if (imageUrl.StartsWith("http://") || imageUrl.StartsWith("https://"))
+        {
+            return imageUrl;
+        }
+
+        // Sinon, s'assurer qu'elle commence par /
+        return imageUrl.StartsWith("/") ? imageUrl : $"/{imageUrl}";
+    }
+}

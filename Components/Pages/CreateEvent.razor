@@ -1,0 +1,750 @@
+@rendermode InteractiveServer
+@page "/admin/events/create"
+@page "/admin/events/edit/{EventId:guid}"
+@using MisterTicket1.Dtos
+@using MisterTicket1.Models
+@using Microsoft.AspNetCore.Components.Web
+@inject NavigationManager Nav
+@using MisterTicket1.Services
+@using System.Net.Http.Headers
+@inject TokenStore TokenStore
+@inject IHttpClientFactory HttpClientFactory
+
+<PageTitle>@(EventId == null ? "Créer un événement" : "Modifier l'événement") - MisterTicket</PageTitle>
+
+<link rel="stylesheet" href="/css/CreateEvent.css" />
+
+
+<div class="create-event-container">
+    <!-- Header avec breadcrumb -->
+    <header class="page-header">
+        <div class="breadcrumb">
+            <a href="/admin/dashboard" class="breadcrumb-link">Dashboard</a>
+            <span class="breadcrumb-separator">›</span>
+            <span class="breadcrumb-current">@(EventId == null ? "Nouvel événement" : "Modifier l'événement")</span>
+        </div>
+        <h1 class="page-title">
+            @if (EventId == null)
+            {
+                <span class="title-icon">✨</span>
+                <span>Créer un nouvel événement</span>
+            }
+            else
+            {
+                <span class="title-icon">✏️</span>
+                <span>Modifier l'événement</span>
+            }
+        </h1>
+        <p class="page-subtitle">Configuration complète : événement, salle, sièges et tarification</p>
+    </header>
+
+    @if (!string.IsNullOrEmpty(uploadError) && isLoadingVenues)
+    {
+        <div class="critical-error">
+            <div class="error-icon">💥</div>
+            <div class="error-content">
+                <h2>Erreur Critique</h2>
+                <p>@uploadError</p>
+                <button class="btn btn-primary" @onclick="() => Nav.NavigateTo(Nav.Uri, true)">
+                    🔄 Recharger la page
+                </button>
+            </div>
+        </div>
+    }
+    else if (isLoadingVenues)
+    {
+        <div class="loading-section">
+            <div class="spinner"></div>
+            <p>Chargement des données...</p>
+        </div>
+    }
+    else
+    {
+        <div class="form-container">
+            @if (!string.IsNullOrEmpty(uploadError))
+            {
+                <div class="info-alert">
+                    <span class="alert-icon">ℹ️</span>
+                    <div>
+                        <strong>Information :</strong> @uploadError
+                        <br />
+                        <small>Pas de problème ! Vous pouvez créer une nouvelle salle directement dans le formulaire ci-dessous.</small>
+                    </div>
+                </div>
+            }
+
+            <EditForm Model="eventForm" OnValidSubmit="HandleSubmit" FormName="CreateEventForm">
+                
+                <!-- Section 1: Informations de l'événement -->
+                <section class="form-section">
+                    <div class="section-header">
+                        <h2 class="section-title">
+                            <span class="section-icon">📋</span>
+                            Informations de l'événement
+                        </h2>
+                        <p class="section-description">Les détails essentiels de votre événement</p>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group full-width">
+                            <label class="form-label required">Nom de l'événement</label>
+                            <InputText @bind-Value="eventForm.Name" 
+                                      class="form-input" 
+                                      placeholder="Ex: Concert de Jazz, Match de Football, Festival d'été..." />
+                        </div>
+                    </div>
+
+                    <div class="form-row two-cols">
+                        <div class="form-group">
+                            <label class="form-label required">Date et heure</label>
+                            <input type="datetime-local" 
+                                   @bind="eventForm.DateLocal" 
+                                   class="form-input"
+                                   min="@DateTime.Now.ToString("yyyy-MM-ddTHH:mm")" />
+                        </div>
+
+                        <div class="form-group">
+                            <label class="form-label">Image (URL)</label>
+                            <InputText @bind-Value="eventForm.ImageUrl" 
+                                      class="form-input" 
+                                      placeholder="https://..." />
+                            <span class="form-hint">Entrez l'URL complète d'une image hébergée en ligne</span>
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group full-width">
+                            <label class="form-label">Description</label>
+                            <textarea @bind="eventForm.Description" 
+                                     class="form-textarea" 
+                                     rows="4"
+                                     placeholder="Décrivez votre événement en détail..."></textarea>
+                        </div>
+                    </div>
+
+                    <!-- Aperçu de l'image -->
+                    @if (!string.IsNullOrEmpty(eventForm.ImageUrl))
+                    {
+                        <div class="form-row">
+                            <div class="form-group full-width">
+                                <div class="image-preview-box">
+                                    <p class="preview-label">Aperçu de l'image :</p>
+                                    <div class="image-preview-container">
+                                        <img src="@eventForm.ImageUrl" alt="Aperçu" class="preview-image" />
+                                    </div>
+                                    <button type="button" 
+                                            class="btn-remove-image" 
+                                            @onclick="RemoveImage">
+                                        🗑️ Supprimer l'image
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </section>
+
+                <!-- Section 2: Configuration de la salle -->
+                <section class="form-section">
+                    <div class="section-header">
+                        <h2 class="section-title">
+                            <span class="section-icon">🏟️</span>
+                            Configuration de la salle
+                        </h2>
+                        <p class="section-description">Choisissez une salle existante ou créez-en une nouvelle</p>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group full-width">
+                            <div class="checkbox-container">
+                                <InputCheckbox id="createVenue" 
+                                              @bind-Value="eventForm.CreateNewVenue" 
+                                              class="form-checkbox" />
+                                <label for="createVenue" class="checkbox-label">
+                                    Créer une nouvelle salle
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    @if (!eventForm.CreateNewVenue)
+                    {
+                        <div class="form-row">
+                            <div class="form-group full-width">
+                                <label class="form-label required">Salle existante</label>
+                                <select @bind="eventForm.VenueId" class="form-select">
+                                    <option value="">-- Sélectionnez une salle --</option>
+                                    @foreach (var venue in venues)
+                                    {
+                                        <option value="@venue.Id">
+                                            @venue.Name (@venue.Capacity places)
+                                        </option>
+                                    }
+                                </select>
+                                @if (!venues.Any())
+                                {
+                                    <span class="form-hint text-warning">
+                                        ⚠️ Aucune salle disponible. Cochez "Créer une nouvelle salle" ci-dessus.
+                                    </span>
+                                }
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="new-venue-panel">
+                            <div class="form-row two-cols">
+                                <div class="form-group">
+                                    <label class="form-label required">Nom de la salle</label>
+                                    <InputText @bind-Value="eventForm.NewVenueName" 
+                                              class="form-input" 
+                                              placeholder="Ex: Stade de France, Zénith..." />
+                                </div>
+
+                                <div class="form-group">
+                                    <label class="form-label required">Capacité estimée</label>
+                                    <InputNumber @bind-Value="eventForm.NewVenueCapacity" 
+                                                class="form-input" 
+                                                placeholder="Ex: 500" />
+                                </div>
+                            </div>
+
+                            <div class="form-row">
+                                <div class="form-group full-width">
+                                    <label class="form-label">Adresse</label>
+                                    <InputText @bind-Value="eventForm.NewVenueAddress" 
+                                              class="form-input" 
+                                              placeholder="Ex: 93200 Saint-Denis, France" />
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </section>
+
+                <!-- Section 3: Génération du plan de salle -->
+                <section class="form-section seating-section">
+                    <div class="section-header">
+                        <h2 class="section-title">
+                            <span class="section-icon">🎭</span>
+                            Génération du plan de salle
+                        </h2>
+                        <p class="section-description">Créez automatiquement les sièges par rangées</p>
+                    </div>
+
+                    <div class="info-box">
+                        <div class="info-icon">💡</div>
+                        <div class="info-content">
+                            <strong>Comment ça marche ?</strong>
+                            <p>Exemple : Rangées <code>A-B</code> avec <code>10</code> sièges par rangée = A1 à A10, B1 à B10</p>
+                            <p>Format : <code>A-D</code> (rangées consécutives) ou <code>A,C,F</code> (rangées spécifiques)</p>
+                        </div>
+                    </div>
+
+                    <div class="form-row two-cols">
+                        <div class="form-group">
+                            <label class="form-label">Rangées</label>
+                            <InputText @bind-Value="eventForm.SeatRows" 
+                                      class="form-input" 
+                                      placeholder="Ex: A-D ou A,B,C" />
+                            <span class="form-hint">Laissez vide pour ne pas générer de sièges</span>
+                        </div>
+
+                        <div class="form-group">
+                            <label class="form-label">Sièges par rangée</label>
+                            <InputNumber @bind-Value="eventForm.SeatsPerRow" 
+                                        class="form-input" 
+                                        placeholder="Ex: 10" />
+                        </div>
+                    </div>
+
+                    <div class="warning-box">
+                        <span class="warning-icon">⚠️</span>
+                        <span>Les sièges existants seront supprimés et régénérés à chaque enregistrement</span>
+                    </div>
+                </section>
+
+                <!-- Section 4: Tarification -->
+                <section class="form-section pricing-section">
+                    <div class="section-header">
+                        <h2 class="section-title">
+                            <span class="section-icon">💰</span>
+                            Tarification par zones
+                        </h2>
+                        <p class="section-description">Créez des zones tarifaires et appliquez-les à certaines rangées</p>
+                    </div>
+
+                    <div class="info-box">
+                        <div class="info-icon">ℹ️</div>
+                        <div class="info-content">
+                            <p>Créez autant de zones que nécessaire (ex: "Carré VIP", "Tribune", "Gradin")</p>
+                            <p>Exemple : <code>Carré Or</code> à <code>50€</code> pour les rangées <code>A-B</code></p>
+                        </div>
+                    </div>
+
+                    @foreach (var zone in eventForm.PricingZones)
+                    {
+                        <div class="pricing-zone-item">
+                            <div class="zone-header">
+                                <h4 class="zone-title">Zone @(eventForm.PricingZones.IndexOf(zone) + 1)</h4>
+                                <button type="button" 
+                                        class="btn-remove-zone" 
+                                        @onclick="() => RemovePricingZone(zone)">
+                                    🗑️ Supprimer
+                                </button>
+                            </div>
+
+                            <div class="form-row three-cols">
+                                <div class="form-group">
+                                    <label class="form-label">Nom de la zone</label>
+                                    <InputText @bind-Value="zone.Name" 
+                                              class="form-input" 
+                                              placeholder="Ex: Carré Or" />
+                                </div>
+
+                                <div class="form-group">
+                                    <label class="form-label">Prix (€)</label>
+                                    <InputNumber @bind-Value="zone.Price" 
+                                                class="form-input" 
+                                                step="0.01"
+                                                placeholder="Ex: 50.00" />
+                                </div>
+
+                                <div class="form-group">
+                                    <label class="form-label">Rangées concernées</label>
+                                    <InputText @bind-Value="zone.Rows" 
+                                              class="form-input" 
+                                              placeholder="Ex: A-B" />
+                                </div>
+                            </div>
+                        </div>
+                    }
+
+                    <button type="button" class="btn-add-zone" @onclick="AddPricingZone">
+                        <span class="btn-icon">➕</span>
+                        Ajouter une zone tarifaire
+                    </button>
+
+                    @if (!eventForm.PricingZones.Any())
+                    {
+                        <span class="form-hint">Aucune zone tarifaire. Cliquez sur "Ajouter" pour créer une zone.</span>
+                    }
+                </section>
+
+                <!-- Messages d'erreur -->
+                @if (!string.IsNullOrEmpty(formError))
+                {
+                    <div class="error-alert">
+                        <span class="error-icon">⚠️</span>
+                        <span>@formError</span>
+                    </div>
+                }
+
+                <!-- Actions -->
+                <div class="form-actions">
+                    <button type="button" class="btn btn-secondary" @onclick="Cancel">
+                        <span class="btn-icon">←</span>
+                        Annuler
+                    </button>
+                    <button type="submit" class="btn btn-primary" disabled="@isSaving">
+                        @if (isSaving)
+                        {
+                            <span class="btn-spinner"></span>
+                            <span>@(EventId == null ? "Création en cours..." : "Enregistrement...")</span>
+                        }
+                        else
+                        {
+                            <span class="btn-icon">@(EventId == null ? "✨" : "💾")</span>
+                            <span>@(EventId == null ? "Créer l'événement complet" : "Enregistrer les modifications")</span>
+                        }
+                    </button>
+                </div>
+            </EditForm>
+        </div>
+    }
+</div>
+
+
+@code {
+    [Parameter]
+    public Guid? EventId { get; set; }
+
+    private List<Venue> venues = new();
+    private EventFormModel eventForm = new();
+    
+    private bool isLoadingVenues = true;
+    private bool isSaving = false;
+    private string? uploadError = null;
+    private string? formError = null;
+
+    private HttpClient Api()
+    {
+        var http = HttpClientFactory.CreateClient("Api");
+
+        http.DefaultRequestHeaders.Authorization = null;
+
+        if (!string.IsNullOrWhiteSpace(TokenStore.Token))
+        {
+            http.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue("Bearer", TokenStore.Token);
+        }
+
+        return http;
+    }
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            Console.WriteLine("=== OnInitializedAsync DÉBUT ===");
+            
+            Console.WriteLine("Chargement des salles...");
+            await LoadVenues();
+            
+            if (EventId.HasValue)
+            {
+                Console.WriteLine($"Mode édition - EventId: {EventId}");
+                await LoadEvent();
+            }
+            else
+            {
+                Console.WriteLine("Mode création - Initialisation valeurs par défaut");
+                eventForm.DateLocal = DateTime.Today.AddHours(20);
+                eventForm.SeatRows = "A-B";
+                eventForm.SeatsPerRow = 10;
+            }
+            
+            Console.WriteLine("=== OnInitializedAsync FIN ===");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"❌ ERREUR OnInitializedAsync: {ex.Message}");
+            Console.WriteLine($"Type: {ex.GetType().Name}");
+            Console.WriteLine($"Stack: {ex.StackTrace}");
+            uploadError = $"Erreur d'initialisation: {ex.Message}";
+        }
+        finally
+        {
+            isLoadingVenues = false;
+        }
+    }
+
+    private async Task ReloadData()
+    {
+        uploadError = null;
+        await LoadVenues();
+        if (EventId.HasValue)
+        {
+            await LoadEvent();
+        }
+    }
+
+    private async Task LoadVenues()
+    {
+        isLoadingVenues = true;
+        try
+        {
+            var http = Api();
+            venues = await http.GetFromJsonAsync<List<Venue>>("api/Venues") ?? new();
+
+            uploadError = null; // Réinitialiser l'erreur si succès
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Erreur chargement salles: {ex.Message}");
+            uploadError = "Impossible de charger les salles existantes.";
+            venues = new(); // Liste vide pour éviter les erreurs
+        }
+        finally
+        {
+            isLoadingVenues = false;
+        }
+    }
+
+    private async Task LoadEvent()
+    {
+        try
+        {
+            var http = Api();
+            var detail = await http.GetFromJsonAsync<EventDetailDto>($"api/Events/{EventId}");
+            if (detail != null)
+            {
+                eventForm = new EventFormModel
+                {
+                    Name = detail.Name,
+                    DateLocal = detail.Date.LocalDateTime,
+                    VenueId = detail.VenueId.ToString(),
+                    Description = detail.Description,
+                    ImageUrl = detail.ImageUrl,
+                    CreateNewVenue = false,
+                    SeatRows = "A-B",
+                    SeatsPerRow = 10
+                };
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Erreur chargement événement: {ex.Message}");
+            uploadError = "Erreur lors du chargement de l'événement.";
+        }
+    }
+
+    private void RemoveImage()
+    {
+        eventForm.ImageUrl = null;
+        formError = null;
+    }
+
+    private async Task HandleSubmit()
+    {
+        formError = null;
+
+        // Validation
+        if (string.IsNullOrWhiteSpace(eventForm.Name))
+        {
+            formError = "⚠️ Le nom de l'événement est obligatoire";
+            return;
+        }
+
+        if (eventForm.DateLocal < DateTime.Now)
+        {
+            formError = "⚠️ La date de l'événement doit être dans le futur";
+            return;
+        }
+
+        // Validation salle
+        if (!eventForm.CreateNewVenue)
+        {
+            if (string.IsNullOrWhiteSpace(eventForm.VenueId))
+            {
+                formError = "⚠️ Veuillez sélectionner une salle ou cocher 'Créer une nouvelle salle'";
+                return;
+            }
+        }
+        else
+        {
+            if (string.IsNullOrWhiteSpace(eventForm.NewVenueName))
+            {
+                formError = "⚠️ Le nom de la nouvelle salle est obligatoire";
+                return;
+            }
+            if (!eventForm.NewVenueCapacity.HasValue || eventForm.NewVenueCapacity <= 0)
+            {
+                formError = "⚠️ La capacité de la salle doit être supérieure à 0";
+                return;
+            }
+        }
+
+        // Validation sièges
+        if (!string.IsNullOrWhiteSpace(eventForm.SeatRows) && eventForm.SeatsPerRow <= 0)
+        {
+            formError = "⚠️ Le nombre de sièges par rangée doit être supérieur à 0";
+            return;
+        }
+
+        // Validation tarification (zones multiples)
+        foreach (var zone in eventForm.PricingZones)
+        {
+            var hasName = !string.IsNullOrWhiteSpace(zone.Name);
+            var hasPrice = zone.Price.HasValue;
+            var hasRows = !string.IsNullOrWhiteSpace(zone.Rows);
+
+            // Si au moins un champ est rempli, tous doivent l'être
+            if (hasName || hasPrice || hasRows)
+            {
+                if (!hasName || !hasPrice || !hasRows)
+                {
+                    formError = $"⚠️ Zone '{zone.Name ?? "Sans nom"}': tous les champs sont obligatoires (nom, prix, rangées)";
+                    return;
+                }
+                if (zone.Price <= 0)
+                {
+                    formError = $"⚠️ Zone '{zone.Name}': le prix doit être supérieur à 0";
+                    return;
+                }
+            }
+        }
+
+        isSaving = true;
+        try
+        {
+            Console.WriteLine("=== DÉBUT CRÉATION ÉVÉNEMENT ===");
+            
+            // 1) Créer la salle si nécessaire
+            Guid venueId;
+
+            if (eventForm.CreateNewVenue)
+            {
+                Console.WriteLine("Création d'une nouvelle salle...");
+                var venueBody = new
+                {
+                    name = eventForm.NewVenueName,
+                    capacity = eventForm.NewVenueCapacity!.Value,
+                    address = eventForm.NewVenueAddress
+                };
+                var http = Api();
+                var venueResp = await http.PostAsJsonAsync("api/Venues", venueBody);
+                Console.WriteLine($"Réponse salle: {venueResp.StatusCode}");
+                
+                if (!venueResp.IsSuccessStatusCode)
+                {
+                    var txt = await venueResp.Content.ReadAsStringAsync();
+                    formError = $"Erreur création salle: {txt}";
+                    Console.WriteLine(formError);
+                    return;
+                }
+
+                var createdVenue = await venueResp.Content.ReadFromJsonAsync<Venue>();
+                venueId = createdVenue!.Id;
+                Console.WriteLine($"Salle créée avec ID: {venueId}");
+            }
+            else
+            {
+                venueId = Guid.Parse(eventForm.VenueId!);
+                Console.WriteLine($"Utilisation salle existante: {venueId}");
+            }
+
+            // 2) Créer ou modifier l'événement
+            Console.WriteLine("Création de l'événement...");
+            var eventData = new Event
+            {
+                Id = EventId ?? Guid.NewGuid(),
+                Name = eventForm.Name,
+                Date = DateTime.SpecifyKind(eventForm.DateLocal, DateTimeKind.Utc),
+                   VenueId = venueId,
+                Description = eventForm.Description,
+                ImageUrl = eventForm.ImageUrl
+            };
+
+            HttpResponseMessage response;
+            if (EventId == null)
+            {
+                var http = Api();
+                response = await http.PostAsJsonAsync("api/Events", eventData);
+            }
+            else
+            {
+                var http = Api();
+                response = await http.PutAsJsonAsync($"api/Events/{EventId}", eventData);
+            }
+
+            Console.WriteLine($"Réponse événement: {response.StatusCode}");
+
+            if (!response.IsSuccessStatusCode)
+            {
+                var txt = await response.Content.ReadAsStringAsync();
+                formError = $"Erreur événement: {txt}";
+                Console.WriteLine(formError);
+                return;
+            }
+
+            // 3) Générer les sièges
+            if (!string.IsNullOrWhiteSpace(eventForm.SeatRows) && eventForm.SeatsPerRow > 0)
+            {
+                Console.WriteLine("Génération des sièges...");
+                var http = Api();
+                // Supprimer les anciens sièges
+                try
+                {
+                    
+                    await http.DeleteAsync($"api/Seats/by-venue/{venueId}");
+                    Console.WriteLine("Anciens sièges supprimés");
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"Erreur suppression sièges (non bloquant): {ex.Message}");
+                }
+
+                // Générer les nouveaux
+                var seatsBody = new
+                {
+                    venueId = venueId,
+                    rows = eventForm.SeatRows,
+                    seatsPerRow = eventForm.SeatsPerRow,
+                    pricingZoneId = (Guid?)null
+                };
+       
+                var seatsResp = await http.PostAsJsonAsync("api/Seats/generate", seatsBody);
+                Console.WriteLine($"Réponse génération sièges: {seatsResp.StatusCode}");
+            }
+
+            // 4) Créer les zones tarifaires
+            foreach (var zone in eventForm.PricingZones)
+            {
+                // Vérifier que la zone est complète
+                if (!string.IsNullOrWhiteSpace(zone.Name) && 
+                    zone.Price.HasValue && 
+                    !string.IsNullOrWhiteSpace(zone.Rows))
+                {
+                    Console.WriteLine($"Création zone tarifaire: {zone.Name}");
+                    var priceBody = new
+                    {
+                        venueId = venueId,
+                        name = zone.Name,
+                        price = zone.Price.Value,
+                        rows = zone.Rows
+                    };
+                    var http = Api();
+                    var priceResp = await http.PostAsJsonAsync("api/PricingZones/by-rows", priceBody);
+                    Console.WriteLine($"Réponse zone {zone.Name}: {priceResp.StatusCode}");
+                }
+            }
+
+            // Succès !
+            Console.WriteLine("=== ÉVÉNEMENT CRÉÉ AVEC SUCCÈS ===");
+            Nav.NavigateTo("/admin/dashboard");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"=== ERREUR GLOBALE: {ex.Message} ===");
+            Console.WriteLine($"Stack trace: {ex.StackTrace}");
+            formError = $"❌ Erreur: {ex.Message}";
+        }
+        finally
+        {
+            isSaving = false;
+            
+        }
+    }
+
+    private void Cancel()
+    {
+        Nav.NavigateTo("/admin/dashboard");
+    }
+
+    private void AddPricingZone()
+    {
+        eventForm.PricingZones.Add(new PricingZoneForm());
+    }
+
+    private void RemovePricingZone(PricingZoneForm zone)
+    {
+        eventForm.PricingZones.Remove(zone);
+    }
+
+    private class EventFormModel
+    {
+        public string Name { get; set; } = "";
+        public DateTime DateLocal { get; set; } = DateTime.Now.AddDays(7);
+        public string? VenueId { get; set; }
+        public string? Description { get; set; }
+        public string? ImageUrl { get; set; }
+
+        // Nouvelle salle
+        public bool CreateNewVenue { get; set; }
+        public string NewVenueName { get; set; } = "";
+        public string? NewVenueAddress { get; set; }
+        public int? NewVenueCapacity { get; set; }
+
+        // Génération sièges
+        public string SeatRows { get; set; } = "";
+        public int SeatsPerRow { get; set; }
+
+        // Zones tarifaires (plusieurs)
+        public List<PricingZoneForm> PricingZones { get; set; } = new();
+    }
+
+    private class PricingZoneForm
+    {
+        public string Name { get; set; } = "";
+        public decimal? Price { get; set; }
+        public string Rows { get; set; } = "";
+    }
+}

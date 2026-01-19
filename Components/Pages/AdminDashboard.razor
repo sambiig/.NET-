@@ -1,0 +1,663 @@
+@rendermode InteractiveServer
+@page "/admin/dashboard"
+@using MisterTicket1.Dtos
+@using MisterTicket1.Models
+@inject HttpClient Http
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@using System.Net.Http.Headers
+@using MisterTicket1.Services
+@inject TokenStore TokenStore
+@inject IHttpClientFactory HttpClientFactory
+
+
+<PageTitle>Admin Dashboard - MisterTicket</PageTitle>
+
+<div class="admin-container">
+    <!-- Header -->
+    <header class="admin-header">
+        <div class="header-content">
+            <div class="header-left">
+                <h1 class="dashboard-title">
+                    <span class="title-accent">Mister</span>Ticket
+                </h1>
+                <p class="dashboard-subtitle">Panneau d'administration</p>
+            </div>
+            <div class="header-right">
+                <button class="btn-create" @onclick="NavigateToCreate">
+                    <span class="btn-icon">+</span>
+                    Nouvel Événement
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Stats Cards -->
+    <section class="stats-section">
+        <div class="stats-grid">
+            <div class="stat-card card-events">
+                <div class="stat-icon">📅</div>
+                <div class="stat-content">
+                    <div class="stat-value">@events.Count</div>
+                    <div class="stat-label">Événements</div>
+                </div>
+            </div>
+            <div class="stat-card card-upcoming">
+                <div class="stat-icon">🎫</div>
+                <div class="stat-content">
+                    <div class="stat-value">@upcomingCount</div>
+                    <div class="stat-label">À venir</div>
+                </div>
+            </div>
+            <div class="stat-card card-venues">
+                <div class="stat-icon">🏟️</div>
+                <div class="stat-content">
+                    <div class="stat-value">@venues.Count</div>
+                    <div class="stat-label">Salles</div>
+                </div>
+            </div>
+            <div class="stat-card card-revenue">
+                <div class="stat-icon">💰</div>
+                <div class="stat-content">
+                    <div class="stat-value">--</div>
+                    <div class="stat-label">Revenus</div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Events Table -->
+    <section class="events-section">
+        <div class="section-header">
+            <h2 class="section-title">Gestion des événements</h2>
+            <div class="section-actions">
+                <input type="text" 
+                       class="search-input" 
+                       placeholder="Rechercher un événement..."
+                       @bind="searchQuery"
+                       @bind:event="oninput" />
+            </div>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="loading-state">
+                <div class="spinner"></div>
+                <p>Chargement des événements...</p>
+            </div>
+        }
+        else if (filteredEvents.Any())
+        {
+            <div class="events-table">
+                <div class="table-header">
+                    <div class="th th-image">Image</div>
+                    <div class="th th-name">Nom</div>
+                    <div class="th th-date">Date</div>
+                    <div class="th th-venue">Lieu</div>
+                    <div class="th th-actions">Actions</div>
+                </div>
+                @foreach (var evt in filteredEvents)
+                {
+                    <div class="table-row" @key="evt.Id">
+                        <div class="td td-image">
+                            @if (!string.IsNullOrEmpty(evt.ImageUrl))
+                            {
+                                <img src="@evt.ImageUrl" alt="@evt.Name" class="event-thumb" />
+                            }
+                            else
+                            {
+                                <div class="event-thumb-placeholder">🎭</div>
+                            }
+                        </div>
+                        <div class="td td-name">
+                            <span class="event-name">@evt.Name</span>
+                        </div>
+                        <div class="td td-date">
+                            <span class="event-date">@evt.Date.ToString("dd MMM yyyy")</span>
+                            <span class="event-time">@evt.Date.ToString("HH:mm")</span>
+                        </div>
+                        <div class="td td-venue">
+                            <span class="venue-name">@evt.VenueName</span>
+                        </div>
+                        <div class="td td-actions">
+                            <button class="btn-action btn-edit" @onclick="() => NavigateToEdit(evt.Id)" title="Modifier">
+                                ✏️
+                            </button>
+                            <button class="btn-action btn-delete" @onclick="() => DeleteEvent(evt.Id)" title="Supprimer">
+                                🗑️
+                            </button>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="empty-state">
+                <div class="empty-icon">📭</div>
+                <h3>Aucun événement trouvé</h3>
+                <p>Créez votre premier événement pour commencer</p>
+            </div>
+        }
+    </section>
+</div>
+
+<style>
+    /* ================================
+       VARIABLES & RESET
+       ================================ */
+    :root {
+        --primary: #2563EB;
+        --primary-dark: #1D4ED8;
+        --primary-light: #3B82F6;
+        --secondary: #0EA5E9;
+        --accent: #06B6D4;
+        --success: #10B981;
+        --danger: #EF4444;
+        --warning: #F59E0B;
+        
+        --bg-primary: #FFFFFF;
+        --bg-secondary: #F8FAFC;
+        --bg-card: #FFFFFF;
+        --bg-hover: #F1F5F9;
+        
+        --text-primary: #0F172A;
+        --text-secondary: #475569;
+        --text-muted: #94A3B8;
+        
+        --border: #E2E8F0;
+        --shadow: rgba(0, 0, 0, 0.1);
+        
+        --radius-sm: 8px;
+        --radius-md: 12px;
+        --radius-lg: 16px;
+        
+        --transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+    }
+
+    /* ================================
+       LAYOUT
+       ================================ */
+    .admin-container {
+        min-height: 100vh;
+        background: linear-gradient(135deg, #EFF6FF 0%, #FFFFFF 100%);
+        color: var(--text-primary);
+        font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+        padding: 2rem;
+    }
+
+    /* ================================
+       HEADER
+       ================================ */
+    .admin-header {
+        margin-bottom: 3rem;
+        animation: slideDown 0.6s ease-out;
+    }
+
+    @@keyframes slideDown {
+        from {
+            opacity: 0;
+            transform: translateY(-20px);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    .header-content {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 2rem;
+        flex-wrap: wrap;
+    }
+
+    .dashboard-title {
+        font-size: 2.5rem;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        margin: 0;
+    }
+
+    .title-accent {
+        color: var(--primary);
+        font-weight: 900;
+    }
+
+    .dashboard-subtitle {
+        color: var(--text-secondary);
+        font-size: 1rem;
+        margin-top: 0.25rem;
+    }
+
+    .btn-create {
+        background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
+        color: white;
+        border: none;
+        padding: 1rem 2rem;
+        border-radius: var(--radius-md);
+        font-size: 1rem;
+        font-weight: 600;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        transition: var(--transition);
+        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+    }
+
+    .btn-create:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 6px 20px rgba(37, 99, 235, 0.4);
+    }
+
+    .btn-create:active {
+        transform: translateY(0);
+    }
+
+    .btn-icon {
+        font-size: 1.5rem;
+        line-height: 1;
+    }
+
+    /* ================================
+       STATS CARDS
+       ================================ */
+    .stats-section {
+        margin-bottom: 3rem;
+        animation: fadeInUp 0.6s ease-out 0.1s both;
+    }
+
+    @@keyframes fadeInUp {
+        from {
+            opacity: 0;
+            transform: translateY(20px);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    .stats-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+        gap: 1.5rem;
+    }
+
+    .stat-card {
+        background: var(--bg-card);
+        border-radius: var(--radius-lg);
+        padding: 1.5rem;
+        display: flex;
+        align-items: center;
+        gap: 1.5rem;
+        border: 1px solid var(--border);
+        transition: var(--transition);
+        position: relative;
+        overflow: hidden;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    }
+
+    .stat-card::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 4px;
+        background: linear-gradient(90deg, var(--primary), var(--accent));
+        opacity: 0;
+        transition: var(--transition);
+    }
+
+    .stat-card:hover {
+        transform: translateY(-4px);
+        border-color: var(--primary);
+        box-shadow: 0 8px 24px rgba(37, 99, 235, 0.15);
+    }
+
+    .stat-card:hover::before {
+        opacity: 1;
+    }
+
+    .stat-icon {
+        font-size: 3rem;
+        line-height: 1;
+        filter: grayscale(0.3);
+    }
+
+    .stat-value {
+        font-size: 2rem;
+        font-weight: 800;
+        color: var(--text-primary);
+        line-height: 1;
+    }
+
+    .stat-label {
+        color: var(--text-secondary);
+        font-size: 0.875rem;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        margin-top: 0.5rem;
+    }
+
+    /* ================================
+       EVENTS SECTION
+       ================================ */
+    .events-section {
+        animation: fadeInUp 0.6s ease-out 0.2s both;
+    }
+
+    .section-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 1.5rem;
+        gap: 1rem;
+        flex-wrap: wrap;
+    }
+
+    .section-title {
+        font-size: 1.5rem;
+        font-weight: 700;
+        color: var(--text-primary);
+    }
+
+    .search-input {
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        padding: 0.75rem 1.25rem;
+        color: var(--text-primary);
+        font-size: 0.95rem;
+        width: 300px;
+        transition: var(--transition);
+    }
+
+    .search-input:focus {
+        outline: none;
+        border-color: var(--primary);
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+    }
+
+    .search-input::placeholder {
+        color: var(--text-muted);
+    }
+
+    /* ================================
+       EVENTS TABLE
+       ================================ */
+    .events-table {
+        background: var(--bg-card);
+        border-radius: var(--radius-lg);
+        overflow: hidden;
+        border: 1px solid var(--border);
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    }
+
+    .table-header {
+        display: grid;
+        grid-template-columns: 80px 2fr 1fr 1.5fr 120px;
+        gap: 1rem;
+        padding: 1rem 1.5rem;
+        background: var(--bg-secondary);
+        border-bottom: 1px solid var(--border);
+    }
+
+    .th {
+        color: var(--text-secondary);
+        font-size: 0.75rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+    }
+
+    .table-row {
+        display: grid;
+        grid-template-columns: 80px 2fr 1fr 1.5fr 120px;
+        gap: 1rem;
+        padding: 1rem 1.5rem;
+        border-bottom: 1px solid var(--border);
+        transition: var(--transition);
+        align-items: center;
+    }
+
+    .table-row:last-child {
+        border-bottom: none;
+    }
+
+    .table-row:hover {
+        background: var(--bg-hover);
+    }
+
+    .event-thumb {
+        width: 60px;
+        height: 60px;
+        object-fit: cover;
+        border-radius: var(--radius-sm);
+        border: 2px solid var(--border);
+    }
+
+    .event-thumb-placeholder {
+        width: 60px;
+        height: 60px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--bg-secondary);
+        border-radius: var(--radius-sm);
+        font-size: 1.5rem;
+        border: 2px solid var(--border);
+    }
+
+    .event-name {
+        font-weight: 600;
+        color: var(--text-primary);
+    }
+
+    .event-date,
+    .venue-name {
+        color: var(--text-secondary);
+    }
+
+    .event-time {
+        display: block;
+        font-size: 0.875rem;
+        color: var(--text-muted);
+        margin-top: 0.25rem;
+    }
+
+    .td-actions {
+        display: flex;
+        gap: 0.5rem;
+    }
+
+    .btn-action {
+        width: 36px;
+        height: 36px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border);
+        background: transparent;
+        cursor: pointer;
+        transition: var(--transition);
+        font-size: 1rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .btn-edit:hover {
+        background: var(--primary);
+        border-color: var(--primary);
+        color: white;
+        transform: scale(1.1);
+    }
+
+    .btn-delete:hover {
+        background: var(--danger);
+        border-color: var(--danger);
+        color: white;
+        transform: scale(1.1);
+    }
+
+    /* ================================
+       LOADING & EMPTY STATES
+       ================================ */
+    .loading-state,
+    .empty-state {
+        text-align: center;
+        padding: 4rem 2rem;
+        background: var(--bg-card);
+        border-radius: var(--radius-lg);
+        border: 1px solid var(--border);
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    }
+
+    .spinner {
+        width: 50px;
+        height: 50px;
+        border: 4px solid var(--border);
+        border-top-color: var(--primary);
+        border-radius: 50%;
+        animation: spin 1s linear infinite;
+        margin: 0 auto 1rem;
+    }
+
+    @@keyframes spin {
+        to { transform: rotate(360deg); }
+    }
+
+    .empty-icon {
+        font-size: 4rem;
+        margin-bottom: 1rem;
+        opacity: 0.5;
+    }
+
+    .empty-state h3 {
+        color: var(--text-primary);
+        margin-bottom: 0.5rem;
+    }
+
+    .empty-state p {
+        color: var(--text-muted);
+    }
+
+    /* ================================
+       RESPONSIVE
+       ================================ */
+    @@media (max-width: 768px) {
+        .admin-container {
+            padding: 1rem;
+        }
+
+        .dashboard-title {
+            font-size: 2rem;
+        }
+
+        .stats-grid {
+            grid-template-columns: 1fr;
+        }
+
+        .table-header {
+            display: none;
+        }
+
+        .table-row {
+            grid-template-columns: 1fr;
+            gap: 0.5rem;
+            padding: 1rem;
+        }
+
+        .td-image,
+        .td-actions {
+            justify-self: start;
+        }
+
+        .search-input {
+            width: 100%;
+        }
+    }
+</style>
+
+@code {
+    private List<EventCardDto> events = new();
+    private List<Venue> venues = new();
+    private List<EventCardDto> filteredEvents => string.IsNullOrWhiteSpace(searchQuery)
+        ? events
+        : events.Where(e => e.Name.Contains(searchQuery, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    private int upcomingCount => events.Count(e => e.Date > DateTimeOffset.Now);
+
+    private bool isLoading = true;
+    private string searchQuery = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            events = await Http.GetFromJsonAsync<List<EventCardDto>>("api/Events") ?? new();
+            venues = await Http.GetFromJsonAsync<List<Venue>>("api/Venues") ?? new();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Erreur chargement: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void NavigateToCreate()
+    {
+        Nav.NavigateTo("/admin/events/create");
+    }
+
+    private void NavigateToEdit(Guid id)
+    {
+        Nav.NavigateTo($"/admin/events/edit/{id}");
+    }
+
+    private async Task DeleteEvent(Guid id)
+    {
+        var confirmed = await JS.InvokeAsync<bool>("confirm", "Êtes-vous sûr de vouloir supprimer cet événement ?");
+        if (!confirmed) return;
+
+        try
+        {
+            var http = HttpClientFactory.CreateClient("Api");
+
+            // ✅ mettre le token dans le header
+            http.DefaultRequestHeaders.Authorization = null;
+            if (!string.IsNullOrWhiteSpace(TokenStore.Token))
+            {
+                http.DefaultRequestHeaders.Authorization =
+                    new AuthenticationHeaderValue("Bearer", TokenStore.Token);
+            }
+            var response = await Http.DeleteAsync($"api/Events/{id}");
+            if (response.IsSuccessStatusCode)
+            {
+                await LoadData();
+                await JS.InvokeVoidAsync("alert", "Événement supprimé ✓");
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Erreur suppression: {ex.Message}");
+        }
+    }
+}

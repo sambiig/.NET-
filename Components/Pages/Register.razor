@@ -1,0 +1,549 @@
+@page "/register"
+@rendermode InteractiveServer
+@using MisterTicket1.Dtos
+@using MisterTicket1.Services
+@inject AuthService AuthService
+@inject NavigationManager Nav
+
+<PageTitle>Inscription - MisterTicket</PageTitle>
+
+<div class="auth-container">
+    <div class="auth-background">
+        <div class="blob blob-1"></div>
+        <div class="blob blob-2"></div>
+        <div class="blob blob-3"></div>
+    </div>
+
+    <div class="auth-content">
+        <div class="auth-card">
+            <div class="auth-header">
+                <div class="logo-circle">
+                    <span class="logo-icon">🎉</span>
+                </div>
+                <h1 class="auth-title">Créer un compte</h1>
+                <p class="auth-subtitle">Rejoignez MisterTicket et réservez vos billets</p>
+            </div>
+
+            @if (!string.IsNullOrEmpty(errorMessage))
+            {
+                <div class="alert-error">
+                    <span class="alert-icon">⚠️</span>
+                    <span>@errorMessage</span>
+                </div>
+            }
+
+            <EditForm Model="registerForm" OnValidSubmit="HandleRegister">
+                <DataAnnotationsValidator />
+
+                <div class="form-group">
+                    <label class="form-label">Nom complet</label>
+                    <div class="input-wrapper">
+                        <span class="input-icon">👤</span>
+                        <InputText @bind-Value="registerForm.FullName" 
+                                   class="form-input" 
+                                   placeholder="Jean Dupont"
+                                   autocomplete="name" />
+                    </div>
+                    <ValidationMessage For="@(() => registerForm.FullName)" class="validation-error" />
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">Email</label>
+                    <div class="input-wrapper">
+                        <span class="input-icon">📧</span>
+                        <InputText @bind-Value="registerForm.Email" 
+                                   class="form-input" 
+                                   placeholder="votre@email.com"
+                                   autocomplete="email" />
+                    </div>
+                    <ValidationMessage For="@(() => registerForm.Email)" class="validation-error" />
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">Mot de passe</label>
+                    <div class="input-wrapper">
+                        <span class="input-icon">🔒</span>
+                        <InputText @bind-Value="registerForm.Password" 
+                                   type="password"
+                                   class="form-input" 
+                                   placeholder="••••••••"
+                                   autocomplete="new-password" />
+                    </div>
+                    <ValidationMessage For="@(() => registerForm.Password)" class="validation-error" />
+                    <p class="field-hint">Minimum 6 caractères</p>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">Confirmer le mot de passe</label>
+                    <div class="input-wrapper">
+                        <span class="input-icon">🔐</span>
+                        <InputText @bind-Value="registerForm.ConfirmPassword" 
+                                   type="password"
+                                   class="form-input" 
+                                   placeholder="••••••••"
+                                   autocomplete="new-password" />
+                    </div>
+                    <ValidationMessage For="@(() => registerForm.ConfirmPassword)" class="validation-error" />
+                </div>
+
+                <button type="submit" class="btn-submit" disabled="@isLoading">
+                    @if (isLoading)
+                    {
+                        <span class="btn-spinner"></span>
+                        <span>Création du compte...</span>
+                    }
+                    else
+                    {
+                        <span>Créer mon compte</span>
+                        <span class="btn-arrow">→</span>
+                    }
+                </button>
+            </EditForm>
+
+            <div class="auth-footer">
+                <p class="footer-text">Vous avez déjà un compte ?</p>
+                <a href="/login" class="footer-link">Se connecter</a>
+            </div>
+        </div>
+
+        <div class="auth-benefits">
+            <h3 class="benefits-title">Pourquoi créer un compte ?</h3>
+            <div class="benefit-list">
+                <div class="benefit-item">
+                    <span class="benefit-icon">✓</span>
+                    <span class="benefit-text">Réservation rapide</span>
+                </div>
+                <div class="benefit-item">
+                    <span class="benefit-icon">✓</span>
+                    <span class="benefit-text">Historique des achats</span>
+                </div>
+                <div class="benefit-item">
+                    <span class="benefit-icon">✓</span>
+                    <span class="benefit-text">Billets sauvegardés</span>
+                </div>
+                <div class="benefit-item">
+                    <span class="benefit-icon">✓</span>
+                    <span class="benefit-text">Offres exclusives</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    @@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&display=swap');
+
+    :root {
+        --primary: #2563EB;
+        --primary-dark: #1D4ED8;
+        --primary-light: #60A5FA;
+        --success: #10B981;
+        --danger: #EF4444;
+        
+        --bg-primary: #FFFFFF;
+        --bg-secondary: #F8FAFC;
+        
+        --text-primary: #0F172A;
+        --text-secondary: #475569;
+        --text-muted: #94A3B8;
+        
+        --border: #E2E8F0;
+        
+        --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+        --shadow: 0 4px 6px rgba(0, 0, 0, 0.07);
+        --shadow-lg: 0 10px 25px rgba(0, 0, 0, 0.1);
+        --shadow-xl: 0 20px 40px rgba(0, 0, 0, 0.12);
+        
+        --radius-sm: 8px;
+        --radius-md: 12px;
+        --radius-lg: 16px;
+        --radius-xl: 24px;
+    }
+
+    * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+    }
+
+    body {
+        font-family: 'Outfit', sans-serif;
+    }
+
+    .auth-container {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 2rem;
+        position: relative;
+        overflow: hidden;
+    }
+
+    .auth-background {
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(135deg, #EFF6FF 0%, #DBEAFE 50%, #BFDBFE 100%);
+        z-index: 0;
+    }
+
+    .blob {
+        position: absolute;
+        border-radius: 50%;
+        filter: blur(80px);
+        opacity: 0.3;
+        animation: float 20s ease-in-out infinite;
+    }
+
+    .blob-1 {
+        width: 500px;
+        height: 500px;
+        background: linear-gradient(135deg, #2563EB, #60A5FA);
+        top: -10%;
+        left: -10%;
+        animation-delay: 0s;
+    }
+
+    .blob-2 {
+        width: 400px;
+        height: 400px;
+        background: linear-gradient(135deg, #60A5FA, #93C5FD);
+        bottom: -10%;
+        right: -10%;
+        animation-delay: 5s;
+    }
+
+    .blob-3 {
+        width: 300px;
+        height: 300px;
+        background: linear-gradient(135deg, #1D4ED8, #2563EB);
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        animation-delay: 10s;
+    }
+
+    @@keyframes float {
+        0%, 100% { transform: translate(0, 0) scale(1); }
+        33% { transform: translate(50px, -50px) scale(1.1); }
+        66% { transform: translate(-50px, 50px) scale(0.9); }
+    }
+
+    .auth-content {
+        position: relative;
+        z-index: 1;
+        max-width: 500px;
+        width: 100%;
+        animation: slideUp 0.6s ease-out;
+    }
+
+    @@keyframes slideUp {
+        from { opacity: 0; transform: translateY(30px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+
+    .auth-card {
+        background: rgba(255, 255, 255, 0.95);
+        backdrop-filter: blur(20px);
+        border-radius: var(--radius-xl);
+        padding: 3rem;
+        box-shadow: var(--shadow-xl);
+        border: 1px solid rgba(255, 255, 255, 0.8);
+    }
+
+    .auth-header {
+        text-align: center;
+        margin-bottom: 2.5rem;
+    }
+
+    .logo-circle {
+        width: 80px;
+        height: 80px;
+        margin: 0 auto 1.5rem;
+        background: linear-gradient(135deg, var(--success), #059669);
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 8px 20px rgba(16, 185, 129, 0.3);
+        animation: pulse 2s ease-in-out infinite;
+    }
+
+    @@keyframes pulse {
+        0%, 100% { transform: scale(1); }
+        50% { transform: scale(1.05); }
+    }
+
+    .logo-icon {
+        font-size: 2.5rem;
+    }
+
+    .auth-title {
+        font-size: 2rem;
+        font-weight: 800;
+        color: var(--text-primary);
+        margin-bottom: 0.5rem;
+        letter-spacing: -0.02em;
+    }
+
+    .auth-subtitle {
+        color: var(--text-secondary);
+        font-size: 1rem;
+    }
+
+    .alert-error {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 1rem 1.25rem;
+        background: rgba(239, 68, 68, 0.1);
+        border-left: 4px solid var(--danger);
+        border-radius: var(--radius-sm);
+        color: var(--danger);
+        font-weight: 600;
+        margin-bottom: 1.5rem;
+        animation: shake 0.5s ease-in-out;
+    }
+
+    @@keyframes shake {
+        0%, 100% { transform: translateX(0); }
+        25% { transform: translateX(-10px); }
+        75% { transform: translateX(10px); }
+    }
+
+    .alert-icon {
+        font-size: 1.25rem;
+    }
+
+    .form-group {
+        margin-bottom: 1.25rem;
+    }
+
+    .form-label {
+        display: block;
+        font-weight: 600;
+        color: var(--text-primary);
+        margin-bottom: 0.5rem;
+        font-size: 0.95rem;
+    }
+
+    .input-wrapper {
+        position: relative;
+    }
+
+    .input-icon {
+        position: absolute;
+        left: 1rem;
+        top: 50%;
+        transform: translateY(-50%);
+        font-size: 1.25rem;
+        pointer-events: none;
+        z-index: 1;
+    }
+
+    .form-input {
+        width: 100%;
+        padding: 1rem 1rem 1rem 3rem;
+        background: var(--bg-secondary);
+        border: 2px solid var(--border);
+        border-radius: var(--radius-md);
+        color: var(--text-primary);
+        font-size: 1rem;
+        font-family: inherit;
+        transition: all 0.3s ease;
+    }
+
+    .form-input:focus {
+        outline: none;
+        border-color: var(--primary);
+        background: var(--bg-primary);
+        box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.1);
+    }
+
+    .field-hint {
+        font-size: 0.8rem;
+        color: var(--text-muted);
+        margin-top: 0.375rem;
+    }
+
+    .validation-error {
+        display: block;
+        color: var(--danger);
+        font-size: 0.85rem;
+        margin-top: 0.5rem;
+        font-weight: 500;
+    }
+
+    .btn-submit {
+        width: 100%;
+        padding: 1.25rem;
+        background: linear-gradient(135deg, var(--success), #059669);
+        border: none;
+        border-radius: var(--radius-md);
+        color: white;
+        font-size: 1.125rem;
+        font-weight: 700;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.75rem;
+        transition: all 0.3s ease;
+        margin-top: 2rem;
+        box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
+    }
+
+    .btn-submit:hover:not(:disabled) {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 20px rgba(16, 185, 129, 0.4);
+    }
+
+    .btn-submit:active:not(:disabled) {
+        transform: translateY(0);
+    }
+
+    .btn-submit:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
+
+    .btn-spinner {
+        width: 20px;
+        height: 20px;
+        border: 3px solid rgba(255, 255, 255, 0.3);
+        border-top-color: white;
+        border-radius: 50%;
+        animation: spin 0.6s linear infinite;
+    }
+
+    @@keyframes spin {
+        to { transform: rotate(360deg); }
+    }
+
+    .btn-arrow {
+        font-size: 1.5rem;
+        transition: transform 0.3s ease;
+    }
+
+    .btn-submit:hover .btn-arrow {
+        transform: translateX(4px);
+    }
+
+    .auth-footer {
+        text-align: center;
+        margin-top: 2rem;
+        padding-top: 2rem;
+        border-top: 1px solid var(--border);
+    }
+
+    .footer-text {
+        color: var(--text-secondary);
+        margin-bottom: 0.5rem;
+    }
+
+    .footer-link {
+        color: var(--primary);
+        font-weight: 700;
+        text-decoration: none;
+        transition: all 0.3s ease;
+    }
+
+    .footer-link:hover {
+        color: var(--primary-dark);
+        text-decoration: underline;
+    }
+
+    .auth-benefits {
+        margin-top: 2rem;
+        padding: 2rem;
+        background: rgba(255, 255, 255, 0.8);
+        backdrop-filter: blur(10px);
+        border-radius: var(--radius-lg);
+        border: 1px solid rgba(255, 255, 255, 0.6);
+        text-align: center;
+    }
+
+    .benefits-title {
+        font-size: 1.25rem;
+        font-weight: 700;
+        color: var(--text-primary);
+        margin-bottom: 1.5rem;
+    }
+
+    .benefit-list {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 1rem;
+    }
+
+    .benefit-item {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.875rem;
+        background: var(--bg-primary);
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border);
+    }
+
+    .benefit-icon {
+        font-size: 1.25rem;
+        color: var(--success);
+        font-weight: bold;
+    }
+
+    .benefit-text {
+        font-size: 0.9rem;
+        color: var(--text-secondary);
+        font-weight: 600;
+    }
+
+    @@media (max-width: 640px) {
+        .auth-card {
+            padding: 2rem 1.5rem;
+        }
+
+        .auth-title {
+            font-size: 1.75rem;
+        }
+
+        .benefit-list {
+            grid-template-columns: 1fr;
+        }
+    }
+</style>
+
+@code {
+    private RegisterRequest registerForm { get; set; } = new();
+
+    private bool isLoading = false;
+    private string? errorMessage;
+
+    private async Task HandleRegister()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            var result = await AuthService.RegisterAsync(registerForm);
+
+            if (result.Success)
+            {
+                Nav.NavigateTo("/", forceLoad: true);
+            }
+            else
+            {
+                errorMessage = result.Message;
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Erreur: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+}

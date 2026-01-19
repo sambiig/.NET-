@@ -1,0 +1,344 @@
+@page "/mes-tickets"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Components.Authorization
+@using MisterTicket1.Models.MisterTicket1.Models
+@using System.Security.Claims
+@using MisterTicket1.Services
+@inject NavigationManager Nav
+@inject AuthenticationStateProvider AuthStateProvider
+@inject IHttpClientFactory HttpClientFactory
+@inject TokenStore TokenStore
+
+<PageTitle>Mes Tickets - MisterTicket</PageTitle>
+
+<link rel="stylesheet" href="/css/MesTickets.css" />
+
+<AuthorizeView>
+    <Authorized>
+        <div class="tickets-container">
+            <header class="tickets-header">
+                <h1>🎟️ @(isAdmin ? "Tous les Tickets" : "Mes Tickets")</h1>
+                <p class="subtitle">
+                    @if (isAdmin)
+                    {
+                        <span>Gestion complète de tous les billets du système</span>
+                    }
+                    else
+                    {
+                        <span>Vos billets confirmés et prêts à être utilisés</span>
+                    }
+                </p>
+            </header>
+
+            @if (loading)
+            {
+                <div class="loading-section">
+                    <div class="spinner"></div>
+                    <p>Chargement des tickets...</p>
+                </div>
+            }
+            else if (!string.IsNullOrEmpty(error))
+            {
+                <div class="alert alert-danger">
+                    <strong>Erreur :</strong> @error
+                </div>
+            }
+            else if (tickets == null || !tickets.Any())
+            {
+                <div class="empty-state">
+                    <div class="empty-icon">🎫</div>
+                    <h3>Aucun ticket pour le moment</h3>
+                    <p>@(isAdmin ? "Aucun ticket n'a encore été créé dans le système." : "Réservez des places pour vos événements préférés !")</p>
+                    @if (!isAdmin)
+                    {
+                        <a href="/" class="btn btn-primary">
+                            🎭 Découvrir les événements
+                        </a>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="tickets-stats">
+                    <div class="stat-card">
+                        <span class="stat-number">@tickets.Count</span>
+                        <span class="stat-label">Ticket(s) @(isAdmin ? "total" : "actif(s)")</span>
+                    </div>
+                    @if (isAdmin)
+                    {
+                        <div class="stat-card">
+                            <span class="stat-number">@tickets.Count(t => !t.Redeemed)</span>
+                            <span class="stat-label">Non utilisé(s)</span>
+                        </div>
+                        <div class="stat-card">
+                            <span class="stat-number">@tickets.Count(t => t.Redeemed)</span>
+                            <span class="stat-label">Utilisé(s)</span>
+                        </div>
+                    }
+                </div>
+
+                <div class="tickets-grid">
+                    @foreach (var ticket in tickets.OrderByDescending(t => t.IssuedAt))
+                    {
+                        <div class="ticket-card @(ticket.Redeemed ? "ticket-used" : "")">
+                            <div class="ticket-header">
+                                <div class="ticket-status">
+                                    @if (ticket.Redeemed)
+                                    {
+                                        <span class="badge badge-used">✓ Utilisé</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge badge-valid">✓ Valide</span>
+                                    }
+                                </div>
+                                <span class="ticket-date">@ticket.IssuedAt.LocalDateTime.ToString("dd/MM/yyyy")</span>
+                            </div>
+
+                            <div class="ticket-body">
+                                <h3 class="ticket-title">Ticket #@ticket.Id.ToString().Substring(0, 8)</h3>
+                                
+                                @if (ticket.Reservation != null && ticket.Reservation.Event != null)
+                                {
+                                    <div class="ticket-event">
+                                        <h4>@ticket.Reservation.Event.Name</h4>
+                                        <p class="event-date">
+                                            📅 @ticket.Reservation.Event.Date.LocalDateTime.ToString("dddd dd MMMM yyyy", new System.Globalization.CultureInfo("fr-FR"))
+                                        </p>
+                                        <p class="event-time">
+                                            🕐 @ticket.Reservation.Event.Date.LocalDateTime.ToString("HH:mm")
+                                        </p>
+                                        @if (ticket.Reservation.Event.Venue != null)
+                                        {
+                                            <p class="event-venue">
+                                                📍 @ticket.Reservation.Event.Venue.Name
+                                            </p>
+                                        }
+                                    </div>
+                                }
+
+                                @if (ticket.Seat != null)
+                                {
+                                    <div class="ticket-seat">
+                                        <span class="seat-label">Place :</span>
+                                        <span class="seat-value">Rangée @ticket.Seat.Row - Siège @ticket.Seat.Number</span>
+                                    </div>
+                                }
+
+                                <div class="ticket-buyer">
+                                    <span class="buyer-label">Titulaire :</span>
+                                    <span class="buyer-name">@ticket.BuyerName</span>
+                                </div>
+
+                                @if (ticket.RedeemedAt.HasValue)
+                                {
+                                    <div class="ticket-redeemed">
+                                        <small>Utilisé le @ticket.RedeemedAt.Value.LocalDateTime.ToString("dd/MM/yyyy à HH:mm")</small>
+                                    </div>
+                                }
+                            </div>
+
+                            <div class="ticket-footer">
+                                @if (!string.IsNullOrEmpty(ticket.PdfPath) && System.IO.File.Exists(ticket.PdfPath))
+                                {
+                                    <button class="btn btn-download" @onclick="() => DownloadTicket(ticket)">
+                                        📥 Télécharger PDF
+                                    </button>
+                                }
+                                
+                                @if (!ticket.Redeemed)
+                                {
+                                    <button class="btn btn-qr" @onclick="() => ShowQRCode(ticket)">
+                                        📱 Afficher QR Code
+                                    </button>
+                                }
+
+                                @if (isAdmin && !ticket.Redeemed)
+                                {
+                                    <button class="btn btn-validate" @onclick="() => ValidateTicket(ticket.Id)">
+                                        ✓ Valider
+                                    </button>
+                                }
+                            </div>
+
+                            @if (showQR && selectedTicket?.Id == ticket.Id)
+                            {
+                                <div class="qr-modal" @onclick="CloseQR">
+                                    <div class="qr-content" @onclick:stopPropagation>
+                                        <button class="qr-close" @onclick="CloseQR">✕</button>
+                                        <h3>QR Code du billet</h3>
+                                        <div class="qr-code">
+                                            <p class="qr-instruction">Présentez ce code à l'entrée</p>
+                                            <div class="qr-placeholder">
+                                                <p>📱</p>
+                                                <p class="code-text">@ticket.Code</p>
+                                            </div>
+                                        </div>
+                                        <p class="qr-info">Code : @ticket.Code</p>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </Authorized>
+    <NotAuthorized>
+        <div class="tickets-container">
+            <div class="empty-state">
+                <div class="empty-icon">🔒</div>
+                <h3>Connexion requise</h3>
+                <p>Vous devez être connecté pour voir vos tickets</p>
+                <a href="/login" class="btn btn-primary">
+                    🔑 Se connecter
+                </a>
+            </div>
+        </div>
+    </NotAuthorized>
+</AuthorizeView>
+
+@code {
+    private List<Ticket> tickets = new();
+    private bool loading = true;
+    private string? error = null;
+    private bool showQR = false;
+    private Ticket? selectedTicket = null;
+    private bool isAdmin = false;
+
+    private HttpClient Api()
+    {
+        var http = HttpClientFactory.CreateClient("Api");
+        http.DefaultRequestHeaders.Authorization = null;
+
+        if (!string.IsNullOrWhiteSpace(TokenStore.Token))
+        {
+            http.DefaultRequestHeaders.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", TokenStore.Token);
+        }
+
+        return http;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        
+        if (authState.User.Identity?.IsAuthenticated == true)
+        {
+            // Vérifier si l'utilisateur est Admin
+            isAdmin = authState.User.IsInRole("Admin");
+            Console.WriteLine($"🔑 User role: {(isAdmin ? "Admin" : "Client/Organisateur")}");
+            
+            await LoadTickets();
+        }
+        else
+        {
+            loading = false;
+        }
+    }
+
+    private async Task LoadTickets()
+    {
+        loading = true;
+        error = null;
+
+        try
+        {
+            Console.WriteLine($"🎟️ Chargement des tickets... (Admin: {isAdmin})");
+
+            var http = Api();
+            
+            // ✅ Admin : appeler /api/Tickets/all (tous les tickets)
+            // ✅ Client : appeler /api/Tickets/my (seulement les siens)
+            var endpoint = isAdmin ? "/api/Tickets/all" : "/api/Tickets/my";
+            Console.WriteLine($"📡 Endpoint: {endpoint}");
+            
+            var response = await http.GetAsync(endpoint);
+
+            if (response.IsSuccessStatusCode)
+            {
+                tickets = await response.Content.ReadFromJsonAsync<List<Ticket>>() ?? new();
+                Console.WriteLine($"✅ {tickets.Count} ticket(s) chargé(s)");
+            }
+            else if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            {
+                error = "Vous devez être connecté pour voir vos tickets.";
+                Nav.NavigateTo("/login");
+            }
+            else
+            {
+                var errorContent = await response.Content.ReadAsStringAsync();
+                error = $"Erreur lors du chargement : {response.StatusCode} - {errorContent}";
+                Console.WriteLine($"❌ {error}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"❌ Erreur : {ex.Message}");
+            error = $"Erreur : {ex.Message}";
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private void ShowQRCode(Ticket ticket)
+    {
+        selectedTicket = ticket;
+        showQR = true;
+    }
+
+    private void CloseQR()
+    {
+        showQR = false;
+        selectedTicket = null;
+    }
+
+    private void DownloadTicket(Ticket ticket)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(ticket.PdfPath))
+            {
+                Console.WriteLine("❌ Pas de PDF disponible");
+                return;
+            }
+
+            var fileName = System.IO.Path.GetFileName(ticket.PdfPath);
+            var pdfUrl = $"/tickets/{fileName}";
+            
+            Console.WriteLine($"📥 Ouverture du ticket : {pdfUrl}");
+            Nav.NavigateTo(pdfUrl, true);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"❌ Erreur téléchargement : {ex.Message}");
+        }
+    }
+
+    private async Task ValidateTicket(Guid ticketId)
+    {
+        try
+        {
+            var http = Api();
+            var response = await http.PostAsync($"/api/Tickets/{ticketId}/redeem", null);
+
+            if (response.IsSuccessStatusCode)
+            {
+                Console.WriteLine($"✅ Ticket {ticketId} validé");
+                await LoadTickets(); // Recharger la liste
+            }
+            else
+            {
+                var errorContent = await response.Content.ReadAsStringAsync();
+                Console.WriteLine($"❌ Erreur validation : {errorContent}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"❌ Erreur : {ex.Message}");
+        }
+    }
+}

@@ -1,0 +1,1023 @@
+@page "/checkout/{id:guid}"
+@rendermode InteractiveServer
+@using System.Net.Http.Json
+@using MisterTicket1.Dtos
+@inject IHttpClientFactory HttpClientFactory
+@inject NavigationManager Nav
+@using MisterTicket1.Services
+@using System.Net.Http.Headers
+@inject TokenStore TokenStore
+
+
+<PageTitle>Finaliser l'achat - MisterTicket</PageTitle>
+
+@if (loading)
+{
+    <div class="checkout-loading">
+        <div class="loading-spinner"></div>
+        <p class="loading-text">Chargement de votre panier...</p>
+    </div>
+}
+else if (!string.IsNullOrEmpty(error))
+{
+    <div class="checkout-error">
+        <div class="error-icon">⚠️</div>
+        <h2>Oups !</h2>
+        <p>@error</p>
+        <button class="btn-back" @onclick="@(() => Nav.NavigateTo("/"))">
+            Retour à l'accueil
+        </button>
+    </div>
+}
+else if (reservation is not null && ev is not null)
+{
+    <div class="checkout-container">
+        <!-- Floating header -->
+        <header class="checkout-header">
+            <div class="header-content">
+                <div class="header-left">
+                    <button class="btn-back-minimal" @onclick="@(() => Nav.NavigateTo($"/events/{ev.Id}"))">
+                        <span class="back-icon">←</span>
+                        <span>Retour</span>
+                    </button>
+                </div>
+                <div class="header-center">
+                    <h1 class="checkout-title">Finalisation</h1>
+                </div>
+                <div class="header-right">
+                    <div class="step-indicator">
+                        <span class="step active">1</span>
+                        <span class="step-line active"></span>
+                        <span class="step current">2</span>
+                        <span class="step-line"></span>
+                        <span class="step">3</span>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <div class="checkout-content">
+            <!-- Main content area -->
+            <div class="checkout-grid">
+                
+                <!-- Left: Tickets list -->
+                <section class="tickets-section">
+                    <div class="section-badge">Vos billets</div>
+                    
+                    <div class="event-header">
+                        <div class="event-image-wrapper">
+                            @if (!string.IsNullOrEmpty(ev.ImageUrl))
+                            {
+                                <img src="@ev.ImageUrl" alt="@ev.Name" class="event-image" />
+                            }
+                            else
+                            {
+                                <div class="event-image-placeholder">🎫</div>
+                            }
+                        </div>
+                        <div class="event-info">
+                            <h2 class="event-name">@ev.Name</h2>
+                            <div class="event-details">
+                                <span class="detail-item">
+                                    <span class="detail-icon">📅</span>
+                                    <span>@ev.Date.LocalDateTime.ToString("dddd dd MMMM yyyy", new System.Globalization.CultureInfo("fr-BE"))</span>
+                                </span>
+                                <span class="detail-item">
+                                    <span class="detail-icon">🕒</span>
+                                    <span>@ev.Date.LocalDateTime.ToString("HH:mm")</span>
+                                </span>
+                                <span class="detail-item">
+                                    <span class="detail-icon">📍</span>
+                                    <span>@ev.VenueName</span>
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    @if (!reservation.Seats.Any())
+                    {
+                        <div class="empty-seats">
+                            <div class="empty-icon">🎭</div>
+                            <p>Aucun siège sélectionné</p>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="tickets-list">
+                            @foreach (var (seat, index) in reservation.Seats.Select((s, i) => (s, i)))
+                            {
+                                <div class="ticket-card" style="animation-delay: @((index * 0.05))s">
+                                    <div class="ticket-left">
+                                        <div class="ticket-number">@((index + 1).ToString("00"))</div>
+                                        <div class="ticket-perforations">
+                                            @for (int i = 0; i < 8; i++)
+                                            {
+                                                <div class="perf"></div>
+                                            }
+                                        </div>
+                                    </div>
+                                    <div class="ticket-main">
+                                        <div class="seat-info">
+                                            <span class="seat-label">Siège</span>
+                                            <span class="seat-number">@seat.Row@seat.Number</span>
+                                        </div>
+                                    </div>
+                                    <div class="ticket-price">
+                                        <span class="price-amount">@seat.UnitPrice.ToString("0.00")</span>
+                                        <span class="price-currency">EUR</span>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                </section>
+
+                <!-- Right: Summary & Payment -->
+                <aside class="summary-section">
+                    <div class="summary-sticky">
+                        <div class="summary-card">
+                            <h3 class="summary-title">Récapitulatif</h3>
+                            
+                            <div class="summary-details">
+                                <div class="summary-row">
+                                    <span class="summary-label">Billets</span>
+                                    <span class="summary-value">×@reservation.Seats.Count</span>
+                                </div>
+                                <div class="summary-row">
+                                    <span class="summary-label">Sous-total</span>
+                                    <span class="summary-value">@Total().ToString("0.00") €</span>
+                                </div>
+                                <div class="summary-row fees">
+                                    <span class="summary-label">Frais de service</span>
+                                    <span class="summary-value free">Offerts</span>
+                                </div>
+                                
+                                <div class="summary-divider"></div>
+                                
+                                <div class="summary-row total">
+                                    <span class="summary-label">Total</span>
+                                    <span class="summary-value">@Total().ToString("0.00") €</span>
+                                </div>
+                            </div>
+
+                            <button class="btn-payment" @onclick="GoToPayment">
+                                <span class="btn-payment-icon">💳</span>
+                                <span class="btn-payment-text">Procéder au paiement</span>
+                                <span class="btn-payment-arrow">→</span>
+                            </button>
+
+                            <div class="payment-info">
+                                <div class="info-icon">ℹ️</div>
+                                <p class="info-text">Paiement sécurisé et fictif pour cette démo</p>
+                            </div>
+                        </div>
+
+                        <!-- Trust badges -->
+                        <div class="trust-badges">
+                            <div class="badge-item">
+                                <span class="badge-icon">🔒</span>
+                                <span class="badge-text">Paiement sécurisé</span>
+                            </div>
+                            <div class="badge-item">
+                                <span class="badge-icon">✓</span>
+                                <span class="badge-text">Confirmation immédiate</span>
+                            </div>
+                            <div class="badge-item">
+                                <span class="badge-icon">📧</span>
+                                <span class="badge-text">Billets par email</span>
+                            </div>
+                        </div>
+                    </div>
+                </aside>
+
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    @@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap');
+
+    :root {
+        --primary: #2563EB;
+        --primary-dark: #1D4ED8;
+        --primary-light: #60A5FA;
+        --secondary: #0EA5E9;
+        --accent: #06B6D4;
+        --success: #10B981;
+        --danger: #EF4444;
+        --warning: #F59E0B;
+        
+        --bg-primary: #FFFFFF;
+        --bg-secondary: #F8FAFC;
+        --bg-tertiary: #F1F5F9;
+        --bg-card: #FFFFFF;
+        
+        --text-primary: #0F172A;
+        --text-secondary: #475569;
+        --text-muted: #94A3B8;
+        
+        --border: #E2E8F0;
+        --border-light: #F1F5F9;
+        
+        --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+        --shadow: 0 4px 6px rgba(0, 0, 0, 0.07);
+        --shadow-lg: 0 10px 25px rgba(0, 0, 0, 0.1);
+        --shadow-xl: 0 20px 40px rgba(0, 0, 0, 0.12);
+        
+        --radius-sm: 8px;
+        --radius-md: 12px;
+        --radius-lg: 16px;
+        --radius-xl: 24px;
+        
+        --transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        --transition-bounce: all 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+    }
+
+    body {
+        font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
+        background: linear-gradient(135deg, #EFF6FF 0%, #F8FAFC 50%, #FFFFFF 100%);
+        min-height: 100vh;
+        color: var(--text-primary);
+    }
+
+    /* Loading State */
+    .checkout-loading {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 1.5rem;
+    }
+
+    .loading-spinner {
+        width: 60px;
+        height: 60px;
+        border: 4px solid var(--border);
+        border-top-color: var(--primary);
+        border-radius: 50%;
+        animation: spin 0.8s linear infinite;
+    }
+
+    @@keyframes spin {
+        to { transform: rotate(360deg); }
+    }
+
+    .loading-text {
+        color: var(--text-secondary);
+        font-size: 1.125rem;
+        font-weight: 500;
+    }
+
+    /* Error State */
+    .checkout-error {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 2rem;
+    }
+
+    .error-icon {
+        font-size: 5rem;
+        margin-bottom: 1rem;
+        animation: shake 0.5s ease-in-out;
+    }
+
+    @@keyframes shake {
+        0%, 100% { transform: translateX(0); }
+        25% { transform: translateX(-10px); }
+        75% { transform: translateX(10px); }
+    }
+
+    .checkout-error h2 {
+        font-size: 2rem;
+        font-weight: 800;
+        color: var(--danger);
+        margin-bottom: 0.5rem;
+    }
+
+    .checkout-error p {
+        color: var(--text-secondary);
+        margin-bottom: 2rem;
+        font-size: 1.125rem;
+    }
+
+    /* Header */
+    .checkout-header {
+        position: sticky;
+        top: 0;
+        z-index: 100;
+        background: rgba(255, 255, 255, 0.95);
+        backdrop-filter: blur(10px);
+        border-bottom: 1px solid var(--border-light);
+        padding: 1.5rem 0;
+        animation: slideDown 0.6s ease-out;
+    }
+
+    @@keyframes slideDown {
+        from { opacity: 0; transform: translateY(-20px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+
+    .header-content {
+        max-width: 1400px;
+        margin: 0 auto;
+        padding: 0 2rem;
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+        align-items: center;
+        gap: 2rem;
+    }
+
+    .header-left {
+        display: flex;
+        justify-content: flex-start;
+    }
+
+    .header-center {
+        display: flex;
+        justify-content: center;
+    }
+
+    .header-right {
+        display: flex;
+        justify-content: flex-end;
+    }
+
+    .btn-back-minimal {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.625rem 1.25rem;
+        background: transparent;
+        border: 2px solid var(--border);
+        border-radius: var(--radius-md);
+        color: var(--text-secondary);
+        font-size: 0.95rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: var(--transition);
+    }
+
+    .btn-back-minimal:hover {
+        border-color: var(--primary);
+        color: var(--primary);
+        transform: translateX(-3px);
+    }
+
+    .back-icon {
+        font-size: 1.25rem;
+        transition: var(--transition);
+    }
+
+    .btn-back-minimal:hover .back-icon {
+        transform: translateX(-3px);
+    }
+
+    .checkout-title {
+        font-size: 1.75rem;
+        font-weight: 800;
+        color: var(--text-primary);
+        letter-spacing: -0.02em;
+    }
+
+    .step-indicator {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+    }
+
+    .step {
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--bg-tertiary);
+        color: var(--text-muted);
+        font-size: 0.875rem;
+        font-weight: 700;
+        font-family: 'Space Mono', monospace;
+        transition: var(--transition);
+    }
+
+    .step.active {
+        background: var(--success);
+        color: white;
+    }
+
+    .step.current {
+        background: var(--primary);
+        color: white;
+        box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.2);
+        animation: pulse 2s ease-in-out infinite;
+    }
+
+    @@keyframes pulse {
+        0%, 100% { box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.2); }
+        50% { box-shadow: 0 0 0 8px rgba(37, 99, 235, 0.1); }
+    }
+
+    .step-line {
+        width: 40px;
+        height: 3px;
+        background: var(--border);
+        transition: var(--transition);
+    }
+
+    .step-line.active {
+        background: var(--success);
+    }
+
+    /* Main Content */
+    .checkout-container {
+        min-height: 100vh;
+    }
+
+    .checkout-content {
+        max-width: 1400px;
+        margin: 0 auto;
+        padding: 3rem 2rem;
+    }
+
+    .checkout-grid {
+        display: grid;
+        grid-template-columns: 1fr 400px;
+        gap: 3rem;
+    }
+
+    /* Tickets Section */
+    .tickets-section {
+        animation: fadeInUp 0.6s ease-out 0.1s both;
+    }
+
+    @@keyframes fadeInUp {
+        from { opacity: 0; transform: translateY(30px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+
+    .section-badge {
+        display: inline-block;
+        padding: 0.5rem 1rem;
+        background: linear-gradient(135deg, var(--primary), var(--secondary));
+        color: white;
+        font-size: 0.75rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        border-radius: var(--radius-sm);
+        margin-bottom: 1.5rem;
+    }
+
+    .event-header {
+        background: var(--bg-card);
+        border-radius: var(--radius-lg);
+        padding: 1.5rem;
+        margin-bottom: 2rem;
+        display: flex;
+        gap: 1.5rem;
+        border: 1px solid var(--border);
+        box-shadow: var(--shadow-sm);
+    }
+
+    .event-image-wrapper {
+        flex-shrink: 0;
+        width: 100px;
+        height: 100px;
+        border-radius: var(--radius-md);
+        overflow: hidden;
+        background: var(--bg-secondary);
+    }
+
+    .event-image {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    .event-image-placeholder {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 3rem;
+        background: linear-gradient(135deg, var(--primary-light), var(--secondary));
+    }
+
+    .event-info {
+        flex: 1;
+    }
+
+    .event-name {
+        font-size: 1.5rem;
+        font-weight: 800;
+        color: var(--text-primary);
+        margin-bottom: 0.75rem;
+        line-height: 1.2;
+    }
+
+    .event-details {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+    }
+
+    .detail-item {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        color: var(--text-secondary);
+        font-size: 0.95rem;
+    }
+
+    .detail-icon {
+        font-size: 1.125rem;
+    }
+
+    /* Tickets List */
+    .tickets-list {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+    }
+
+    .ticket-card {
+        background: var(--bg-card);
+        border: 2px solid var(--border);
+        border-radius: var(--radius-lg);
+        display: grid;
+        grid-template-columns: 60px 1fr auto;
+        overflow: hidden;
+        transition: var(--transition);
+        animation: slideInRight 0.5s ease-out both;
+    }
+
+    @@keyframes slideInRight {
+        from { opacity: 0; transform: translateX(-20px); }
+        to { opacity: 1; transform: translateX(0); }
+    }
+
+    .ticket-card:hover {
+        transform: translateX(4px);
+        box-shadow: var(--shadow-lg);
+        border-color: var(--primary-light);
+    }
+
+    .ticket-left {
+        background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        padding: 1rem 0;
+        position: relative;
+    }
+
+    .ticket-number {
+        font-size: 1.25rem;
+        font-weight: 700;
+        font-family: 'Space Mono', monospace;
+        color: white;
+    }
+
+    .ticket-perforations {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+
+    .perf {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.3);
+    }
+
+    .ticket-main {
+        padding: 1.25rem 1.5rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+    }
+
+    .seat-info {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+    }
+
+    .seat-label {
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--text-muted);
+        font-weight: 600;
+    }
+
+    .seat-number {
+        font-size: 1.5rem;
+        font-weight: 800;
+        font-family: 'Space Mono', monospace;
+        color: var(--text-primary);
+    }
+
+    .zone-badge {
+        padding: 0.375rem 0.875rem;
+        background: rgba(37, 99, 235, 0.1);
+        color: var(--primary);
+        font-size: 0.8rem;
+        font-weight: 700;
+        border-radius: var(--radius-sm);
+        white-space: nowrap;
+    }
+
+    .ticket-price {
+        padding: 1.25rem 1.5rem;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        justify-content: center;
+        background: var(--bg-secondary);
+        border-left: 2px dashed var(--border);
+    }
+
+    .price-amount {
+        font-size: 1.75rem;
+        font-weight: 800;
+        font-family: 'Space Mono', monospace;
+        color: var(--text-primary);
+        line-height: 1;
+    }
+
+    .price-currency {
+        font-size: 0.75rem;
+        color: var(--text-muted);
+        font-weight: 600;
+        margin-top: 0.25rem;
+    }
+
+    /* Empty State */
+    .empty-seats {
+        text-align: center;
+        padding: 4rem 2rem;
+        background: var(--bg-secondary);
+        border-radius: var(--radius-lg);
+        border: 2px dashed var(--border);
+    }
+
+    .empty-icon {
+        font-size: 4rem;
+        margin-bottom: 1rem;
+        opacity: 0.5;
+    }
+
+    .empty-seats p {
+        color: var(--text-muted);
+        font-size: 1.125rem;
+    }
+
+    /* Summary Section */
+    .summary-section {
+        animation: fadeInUp 0.6s ease-out 0.2s both;
+    }
+
+    .summary-sticky {
+        position: sticky;
+        top: 120px;
+        display: flex;
+        flex-direction: column;
+        gap: 1.5rem;
+    }
+
+    .summary-card {
+        background: var(--bg-card);
+        border-radius: var(--radius-xl);
+        padding: 2rem;
+        border: 1px solid var(--border);
+        box-shadow: var(--shadow-lg);
+    }
+
+    .summary-title {
+        font-size: 1.5rem;
+        font-weight: 800;
+        color: var(--text-primary);
+        margin-bottom: 1.5rem;
+    }
+
+    .summary-details {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+    }
+
+    .summary-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+
+    .summary-label {
+        color: var(--text-secondary);
+        font-size: 0.95rem;
+        font-weight: 500;
+    }
+
+    .summary-value {
+        color: var(--text-primary);
+        font-size: 1rem;
+        font-weight: 700;
+        font-family: 'Space Mono', monospace;
+    }
+
+    .summary-row.fees .summary-label {
+        color: var(--text-muted);
+    }
+
+    .summary-value.free {
+        color: var(--success);
+        font-weight: 700;
+    }
+
+    .summary-divider {
+        height: 2px;
+        background: var(--border-light);
+        margin: 0.5rem 0;
+    }
+
+    .summary-row.total {
+        padding-top: 0.5rem;
+    }
+
+    .summary-row.total .summary-label {
+        font-size: 1.125rem;
+        font-weight: 700;
+        color: var(--text-primary);
+    }
+
+    .summary-row.total .summary-value {
+        font-size: 1.75rem;
+        color: var(--primary);
+    }
+
+    /* Payment Button */
+    .btn-payment {
+        width: 100%;
+        margin-top: 1.5rem;
+        padding: 1.25rem 1.5rem;
+        background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+        border: none;
+        border-radius: var(--radius-md);
+        color: white;
+        font-size: 1.125rem;
+        font-weight: 700;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.75rem;
+        transition: var(--transition-bounce);
+        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+    }
+
+    .btn-payment:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 20px rgba(37, 99, 235, 0.4);
+    }
+
+    .btn-payment:active {
+        transform: translateY(0);
+    }
+
+    .btn-payment-icon {
+        font-size: 1.5rem;
+    }
+
+    .btn-payment-arrow {
+        margin-left: auto;
+        font-size: 1.25rem;
+        transition: var(--transition);
+    }
+
+    .btn-payment:hover .btn-payment-arrow {
+        transform: translateX(4px);
+    }
+
+    /* Payment Info */
+    .payment-info {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        margin-top: 1rem;
+        padding: 1rem;
+        background: rgba(37, 99, 235, 0.05);
+        border-radius: var(--radius-sm);
+    }
+
+    .info-icon {
+        font-size: 1.25rem;
+        flex-shrink: 0;
+    }
+
+    .info-text {
+        font-size: 0.85rem;
+        color: var(--text-secondary);
+        line-height: 1.5;
+    }
+
+    /* Trust Badges */
+    .trust-badges {
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+    }
+
+    .badge-item {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.875rem 1rem;
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        transition: var(--transition);
+    }
+
+    .badge-item:hover {
+        border-color: var(--primary-light);
+        transform: translateX(4px);
+    }
+
+    .badge-icon {
+        font-size: 1.25rem;
+    }
+
+    .badge-text {
+        font-size: 0.9rem;
+        font-weight: 600;
+        color: var(--text-secondary);
+    }
+
+    /* Responsive */
+    @@media (max-width: 1024px) {
+        .checkout-grid {
+            grid-template-columns: 1fr;
+            gap: 2rem;
+        }
+
+        .summary-sticky {
+            position: static;
+        }
+
+        .header-content {
+            grid-template-columns: auto 1fr auto;
+        }
+
+        .checkout-title {
+            font-size: 1.25rem;
+        }
+
+        .step-indicator {
+            gap: 0.5rem;
+        }
+
+        .step {
+            width: 32px;
+            height: 32px;
+            font-size: 0.8rem;
+        }
+
+        .step-line {
+            width: 30px;
+        }
+    }
+
+    @@media (max-width: 768px) {
+        .checkout-content {
+            padding: 2rem 1rem;
+        }
+
+        .header-content {
+            padding: 0 1rem;
+            grid-template-columns: 1fr;
+            gap: 1rem;
+        }
+
+        .header-center {
+            order: -1;
+            justify-content: flex-start;
+        }
+
+        .header-right {
+            display: none;
+        }
+
+        .event-header {
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+        }
+
+        .event-image-wrapper {
+            width: 120px;
+            height: 120px;
+        }
+
+        .event-details {
+            align-items: center;
+        }
+
+        .ticket-card {
+            grid-template-columns: 50px 1fr;
+        }
+
+        .ticket-price {
+            grid-column: 2;
+            border-left: none;
+            border-top: 2px dashed var(--border);
+            padding: 1rem 1.5rem;
+        }
+
+        .ticket-main {
+            flex-direction: column;
+            align-items: flex-start;
+        }
+    }
+</style>
+
+@code {
+    [Parameter] public Guid id { get; set; }
+
+    private ReservationViewDto? reservation;
+    private EventDetailDto? ev;
+
+    private bool loading = true;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        loading = true;
+        error = null;
+
+        try
+        {
+            var http = HttpClientFactory.CreateClient("Api");
+            // ✅ AJOUT : mettre le token avant les appels protégés
+            http.DefaultRequestHeaders.Authorization = null;
+            if (!string.IsNullOrWhiteSpace(TokenStore.Token))
+            {
+                http.DefaultRequestHeaders.Authorization =
+                    new AuthenticationHeaderValue("Bearer", TokenStore.Token);
+            }
+
+            // 1) Récupérer la réservation
+            reservation = await http.GetFromJsonAsync<ReservationViewDto>($"/api/Reservations/{id}");
+            if (reservation is null)
+            {
+                error = "Réservation introuvable.";
+                return;
+            }
+
+            // 2) Charger l'événement lié
+            ev = await http.GetFromJsonAsync<EventDetailDto>($"/api/Events/{reservation.EventId}");
+            if (ev is null)
+            {
+                error = "Événement lié introuvable.";
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private decimal Total() =>
+        reservation?.Seats.Sum(x => x.UnitPrice) ?? 0m;
+
+    private void GoToPayment()
+    {
+        Nav.NavigateTo($"/payment/{id}");
+    }
+}

@@ -1,0 +1,31 @@
+﻿@using MisterTicket1.Components.Layout
+@using Microsoft.AspNetCore.Components.Authorization
+@inherits LayoutComponentBase
+
+@inject AuthenticationStateProvider AuthStateProvider
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        // Force le CustomAuthStateProvider à relire la session
+        // => remet le token dans TokenStore
+        await AuthStateProvider.GetAuthenticationStateAsync();
+    }
+}
+
+<!-- Header commun -->
+<MtHeader />
+
+<!-- Contenu des pages -->
+<main class="bg-light min-vh-100">
+    <div class="container py-4">
+        @Body
+    </div>
+</main>
+
+<!-- Zone d'erreur Blazor (garde-la) -->
+<div id="blazor-error-ui">
+    Une erreur inattendue est survenue.
+    <a href="" class="reload">Recharger</a>
+    <a class="dismiss">🗙</a>
+</div>

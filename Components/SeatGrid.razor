@@ -1,0 +1,280 @@
+﻿@rendermode InteractiveServer
+@using System.Net.Http.Json
+@using MisterTicket1.Enums
+@inject IHttpClientFactory HttpClientFactory
+
+<style>
+    /* === Styles SeatGrid === */
+
+    .seatgrid {
+        font-size: 0.95rem;
+    }
+
+        .seatgrid .seat-legend {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+            margin-bottom: 1rem;
+        }
+
+            .seatgrid .seat-legend span {
+                display: inline-flex;
+                align-items: center;
+                gap: 0.25rem;
+            }
+
+        .seatgrid .legend.dot {
+            width: 16px;
+            height: 16px;
+            border-radius: 4px;
+            display: inline-block;
+            border: 1px solid #d0d7e2;
+        }
+
+        .seatgrid .legend.free {
+            background-color: #e8f5e9; /* vert clair */
+            border-color: #2e7d32;
+        }
+
+        .seatgrid .legend.selected {
+            background-color: #fff3cd; /* jaune/orange clair */
+            border-color: #ff9800;
+        }
+
+        .seatgrid .legend.reserved,
+        .seatgrid .legend.paid {
+            background-color: #ffebee; /* rouge clair */
+            border-color: #e53935;
+        }
+
+        .seatgrid .row-line {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .seatgrid .row-label {
+            width: 24px;
+            font-weight: 600;
+        }
+
+        .seatgrid .row-seats {
+            display: flex;
+            gap: 0.4rem;
+            flex-wrap: wrap;
+        }
+
+        .seatgrid .seat {
+            width: 42px;
+            height: 42px;
+            border-radius: 12px;
+            border: 1px solid #d0d7e2;
+            background-color: #f4f7ff;
+            color: #1f2933;
+            font-weight: 500;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0;
+            cursor: pointer;
+            transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.1s ease;
+        }
+
+        /* états */
+
+        .seatgrid .seat-free {
+            background-color: #e8f5e9;
+            border-color: #2e7d32;
+        }
+
+        .seatgrid .seat-selected {
+            background-color: #fff3cd;
+            border-color: #ff9800;
+        }
+
+        .seatgrid .seat-reserved {
+            background-color: #ffebee;
+            border-color: #e53935;
+            color: #b71c1c;
+            cursor: not-allowed;
+        }
+
+        .seatgrid .seat-paid {
+            background-color: #eceff1;
+            border-color: #b0bec5;
+            color: #607d8b;
+            cursor: not-allowed;
+        }
+
+        .seatgrid .seat-free:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 2px 4px rgba(15, 23, 42, 0.2);
+        }
+</style>
+
+<div class="seatgrid">
+    <h4>Plan de salle</h4>
+
+    <div class="seat-legend mb-3">
+        <span><strong>Légende :</strong></span>
+        <span class="legend dot free"></span> <span>Libre</span>
+        <span class="legend dot selected"></span> <span>Sélectionné</span>
+        <span class="legend dot reserved"></span> <span>Réservé</span>
+        <span class="legend dot paid"></span> <span>Acheté</span>
+    </div>
+
+    @if (loading)
+    {
+        <div class="text-muted">Chargement des sièges…</div>
+    }
+    else if (!string.IsNullOrEmpty(error))
+    {
+        <div class="alert alert-error">@error</div>
+    }
+    else if (seats.Count == 0)
+    {
+        <div class="text-muted">Aucun siège configuré pour cet événement.</div>
+    }
+    else
+    {
+        @foreach (var rowGroup in seats.GroupBy(s => s.Row).OrderBy(g => g.Key))
+        {
+            <div class="row-line mb-2">
+                <div class="row-label">@rowGroup.Key</div>
+
+                <div class="row-seats">
+                    @foreach (var s in rowGroup.OrderBy(x => x.Number))
+                    {
+                        <button type="button"
+                                class="@SeatCss(s)"
+                                @onclick="() => ToggleSeat(s)"
+                                disabled="@(!CanClick(s))">
+                            @s.Number
+                        </button>
+                    }
+                </div>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public Guid EventId { get; set; }
+    [Parameter] public EventCallback<List<SeatSelection>> OnSelectionChanged { get; set; }
+
+    private sealed class SeatDto
+    {
+        public Guid Id { get; set; }
+        public string Row { get; set; } = "";
+        public int Number { get; set; }
+        public SeatState State { get; set; }
+        public decimal? UnitPrice { get; set; }
+    }
+
+    public sealed class SeatSelection
+    {
+        public Guid SeatId { get; }
+        public string Row { get; }
+        public int Number { get; }
+
+        public SeatSelection(Guid seatId, string row, int number)
+        {
+            SeatId = seatId;
+            Row = row;
+            Number = number;
+        }
+    }
+
+    private List<SeatDto> seats = new();
+    private HashSet<Guid> selectedIds = new();
+    private bool loading = true;
+    private string? error;
+    private Guid _lastEventId = Guid.Empty;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (EventId != Guid.Empty && EventId != _lastEventId)
+        {
+            _lastEventId = EventId;
+            await LoadSeatsAsync();
+        }
+    }
+
+    public async Task ReloadAsync()
+    {
+        await LoadSeatsAsync();
+    }
+
+    private async Task LoadSeatsAsync()
+    {
+        if (EventId == Guid.Empty)
+            return;
+
+        loading = true;
+        error = null;
+        seats.Clear();
+        selectedIds.Clear();
+
+        try
+        {
+            var client = HttpClientFactory.CreateClient("Api");
+            var url = $"/api/Seats/for-event/{EventId}";
+            var data = await client.GetFromJsonAsync<List<SeatDto>>(url);
+
+            seats = data ?? new();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+            await NotifySelectionChanged();
+        }
+    }
+
+    private bool CanClick(SeatDto s) => s.State == SeatState.Free;
+
+    private string SeatCss(SeatDto s)
+    {
+        var classes = "seat";
+
+        if (s.State == SeatState.Paid)
+            classes += " seat-paid";
+        else if (s.State == SeatState.Reserved)
+            classes += " seat-reserved";
+        else if (selectedIds.Contains(s.Id))
+            classes += " seat-selected";
+        else
+            classes += " seat-free";
+
+        return classes;
+    }
+
+    private async Task ToggleSeat(SeatDto s)
+    {
+        if (!CanClick(s))
+            return;
+
+        if (selectedIds.Contains(s.Id))
+            selectedIds.Remove(s.Id);
+        else
+            selectedIds.Add(s.Id);
+
+        await NotifySelectionChanged();
+    }
+
+    private async Task NotifySelectionChanged()
+    {
+        if (!OnSelectionChanged.HasDelegate) return;
+
+        var selection = seats
+            .Where(s => selectedIds.Contains(s.Id))
+            .Select(s => new SeatSelection(s.Id, s.Row, s.Number))
+            .ToList();
+
+        await OnSelectionChanged.InvokeAsync(selection);
+    }
+}

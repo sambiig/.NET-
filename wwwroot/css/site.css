@@ -1,0 +1,12 @@
+﻿/* Header links — priorité plus forte */
+.mt-header-link {
+    color: #ffffff !important;
+    text-decoration: none !important;
+    font-weight: 500;
+}
+
+    .mt-header-link:hover {
+        color: #ffffff !important;
+        text-decoration: underline !important;
+    }
+
